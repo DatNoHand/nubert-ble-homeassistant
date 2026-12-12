@@ -46,7 +46,8 @@
       "balance_attenuation": { "name": "Balance (− rechts leiser / + links leiser)" },
       "highpass": { "name": "Hochpassfrequenz" },
       "sub_crossover": { "name": "Subwoofer-Trennfrequenz" },
-      "eq_band": { "name": "Equalizer-Band {band}" }
+      "eq_band": { "name": "Equalizer-Band {band}" },
+      "eq_frequency": {"name": "EQ {index}: {band}"}
     },
     "switch": {
       "loudness": {"name": "Loudness"},
@@ -54,7 +55,7 @@
       "auto_power": {"name": "Einschaltautomatik"}
     },
     "select": {
-      "preset": {"name": "Klangprofil"},
+      "preset": {"name": "Klangprofil laden", "state": {"custom": "Individuell"}},
       "save_preset": {"name": "Klangprofil speichern"},
       "wide_sound": {"name": "Wide Sound"},
       "channel": {"name": "Kanal", "state": {"stereo": "Stereo", "mono": "Mono"}},
@@ -62,8 +63,10 @@
       "display_light": {"name": "Displaybeleuchtung", "state": {"normal": "Normal", "auto_dim": "Automatisch dimmen", "auto_off": "Automatisch ausschalten"}}
     },
     "button": {
-      "bt_pairing_mode": { "name": "Bluetooth-Kopplungsmodus" }
-    }
+      "bt_pairing_mode": {"name": "Bluetooth-Kopplungsmodus"},
+      "refresh_status": {"name": "Status aktualisieren"}
+    },
+    "media_player": {"speaker": {"state_attributes": {"sound_mode": {"state": {"custom": "Individuell"}}}}}
   },
   "selector": {
     "model": {

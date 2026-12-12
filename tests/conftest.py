@@ -137,6 +137,7 @@ def ha_runtime(device_module, monkeypatch):
     constants = types.ModuleType("homeassistant.const")
     constants.CONF_ADDRESS = "address"
     constants.Platform = Platform
+    constants.EntityCategory = StrEnum("EntityCategory", {"CONFIG": "config"})
     monkeypatch.setitem(sys.modules, constants.__name__, constants)
     exceptions = types.ModuleType("homeassistant.exceptions")
     class ConfigEntryNotReady(Exception):
@@ -164,6 +165,8 @@ def ha_runtime(device_module, monkeypatch):
         native_unit_of_measurement: str = ""
         mode: str = ""
         translation_placeholders: dict | None = None
+        entity_category: str | None = None
+        icon: str | None = None
 
     class Feature(IntFlag):
         VOLUME_SET = auto()

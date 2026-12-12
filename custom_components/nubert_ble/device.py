@@ -67,7 +67,6 @@ class NubertDevice:
         self._refresh_querying = False
         self._refresh_again = False
         self._refresh_recall_slots: set[int] = set()
-        self._eq_write_lock = asyncio.Lock()
         self._stopping = False
 
     def add_listener(self, callback: Callable[[], None], *, replay: bool = False) -> Callable[[], None]:
@@ -229,16 +228,21 @@ class NubertDevice:
 
     def _apply_updates(self, updates: dict, *, preset_event: bool = False) -> bool:
         invalidated = False
-        if "preset" in updates and updates["preset"] in (1, 2, 3):
+        recall = preset_event or (
+            self.state.preset is not None and updates.get("preset", self.state.preset) != self.state.preset
+        )
+        if recall and updates.get("preset") in (1, 2, 3):
             # A recall changes multiple parameters without individual notifications.
             # Duplicate notifications / replies during this read pass must not loop.
             if self._client is not None and self._client.is_connected and not self._stopping:
                 idle = self._refresh_task is None or self._refresh_task.done()
                 new_event = preset_event and updates["preset"] not in self._refresh_recall_slots
                 if idle or new_event:
-                    for field in self.profile.status_fields:
-                        if field.attribute not in {"volume_db", "power_on", "muted", "input_index", "preset"}:
-                            setattr(self.state, field.attribute, None)
+                    # Only recalled sound settings are stale. A manual read, including
+                    # a repeated bulk preset value, must keep the confirmed snapshot.
+                    for attribute in ("bass_db", "mid_high_db", "balance_db", "highpass_hz",
+                                      "sub_crossover_hz", "loudness", "wide_sound"):
+                        setattr(self.state, attribute, None)
                     self.state.eq_bands = [None] * const.EQ_BAND_COUNT
                     invalidated = True
                     if idle:
@@ -272,8 +276,6 @@ class NubertDevice:
         # not let a future caller bypass the model's destructive-command block.
         if packet not in self.profile.status_queries:
             self.profile.validate_write(int.from_bytes(packet[:2], "little"), packet[2:])
-            if packet[:2] == const.OPCODE_EQ_FULL.to_bytes(2, "little") and any(value is None for value in self.state.eq_bands):
-                raise ValueError("Wait for the complete current EQ state before writing")
         if self._client is None or not self._client.is_connected:
             raise ConnectionError("Nubert is not connected")
         _LOGGER.debug("TX HEX %s", packet.hex())
@@ -288,14 +290,3 @@ class NubertDevice:
             self._notify_listeners()
         if opcode == const.OPCODE_PRESET and not self.profile.authoritative_state:
             await self.async_refresh_status()
-
-    async def async_set_eq_band(self, band: int, raw: int) -> None:
-        """Preserve all other current bands when writing the XS-7500 full EQ frame."""
-        async with self._eq_write_lock:
-            if not 0 <= band < const.EQ_BAND_COUNT or not 0 <= raw <= 12:
-                raise ValueError("Invalid EQ band or value")
-            values = list(self.state.eq_bands)
-            if any(value is None for value in values):
-                raise ValueError("Wait for the complete current EQ state before writing")
-            values[band] = raw
-            await self.async_write(const.OPCODE_EQ_FULL, bytes(values))

@@ -78,7 +78,6 @@ class ModelProfile:
     authoritative_state: bool = False
     reads_eq: bool = False
     select_controls: tuple[SelectControl, ...] = ()
-    eq_write_opcode: int = const.OPCODE_EQ_BAND
 
     def supports(self, opcode: int) -> bool:
         return (
@@ -92,10 +91,10 @@ class ModelProfile:
     def validate_write(self, opcode: int, payload: bytes) -> None:
         if not self.supports(opcode):
             raise ValueError(f"Opcode {opcode:#06x} is not supported by {self.name}")
-        expected_length = 5 if opcode == const.OPCODE_EQ_FULL else 2 if opcode == const.OPCODE_EQ_BAND else 1
+        expected_length = 2 if opcode == const.OPCODE_EQ_BAND else 1
         if len(payload) != expected_length:
             raise ValueError("Invalid control payload length")
-        if opcode == const.OPCODE_EQ_FULL and any(value > 12 for value in payload):
+        if opcode == const.OPCODE_EQ_BAND and (payload[0] >= const.EQ_BAND_COUNT or payload[1] > 12):
             raise ValueError("Invalid EQ band value")
         if opcode == const.OPCODE_INPUT and self.decode_input(payload[0]) is None:
             raise ValueError("Unknown input value")
@@ -152,7 +151,7 @@ class ModelProfile:
         return {}
 
     def decode_echo(self, opcode: int, value: bytes) -> dict[str, Any]:
-        if opcode == const.OPCODE_EQ_BAND - 1 and self.supports(const.OPCODE_EQ_BAND):
+        if opcode == const.OPCODE_EQ_BAND - 1 and self.supports(const.OPCODE_EQ_BAND) and not self.reads_eq:
             if len(value) == 2 and 0 <= value[0] < const.EQ_BAND_COUNT:
                 return {"eq_band": (value[0], value[1])}
         for field in self.status_fields:
@@ -192,6 +191,8 @@ _XS_WRITES = (
     WriteControl(const.OPCODE_LOUDNESS, "loudness", (False, True)),
     WriteControl(const.OPCODE_ANALOG_GAIN, "analog_gain", (False, True)),
     WriteControl(const.OPCODE_PRESET, "preset", (1, 2, 3)),
+    # Save is an action; its payload does not establish a received active preset.
+    WriteControl(const.OPCODE_SAVE_PRESET, "preset", (1, 2, 3)),
     WriteControl(const.OPCODE_WIDE_SOUND, "wide_sound", tuple(range(5))),
     WriteControl(const.OPCODE_CHANNEL, "channel", (0, 1)),
     WriteControl(const.OPCODE_DISPLAY_CONTENT, "display_content", (0, 1)),
@@ -241,7 +242,7 @@ XS7500 = ModelProfile(
     ),
     power_on_value=0,
     power_off_value=1,
-    supported_opcodes=_BASIC_OPCODES | frozenset(control.opcode for control in _XS_WRITES) | {const.OPCODE_EQ_FULL},
+    supported_opcodes=_BASIC_OPCODES | frozenset(control.opcode for control in _XS_WRITES) | {const.OPCODE_EQ_BAND},
     status_fields=_XS_FIELDS,
     power_status_opcode=const.OPCODE_POWER - 1,
     input_echo_opcode=None,
@@ -258,7 +259,6 @@ XS7500 = ModelProfile(
         SelectControl(const.OPCODE_DISPLAY_CONTENT, "display_content", ("volume", "logo")),
         SelectControl(const.OPCODE_DISPLAY_LIGHT, "display_light", ("normal", "auto_dim", "auto_off")),
     ),
-    eq_write_opcode=const.OPCODE_EQ_FULL,
 )
 UNKNOWN = ModelProfile(
     id="unknown", name="Unknown", inputs=(), power_on_value=0, power_off_value=1,

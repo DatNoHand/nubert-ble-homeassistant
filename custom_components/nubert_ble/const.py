@@ -36,8 +36,7 @@ OPCODE_MUTE = 0x014B
 OPCODE_EQ_BAND = 0x0211
 OPCODE_LOUDNESS = 0x022B
 
-# XS-7500 TX inferred from confirmed RX; hardware verification pending.
-OPCODE_EQ_FULL = 0x0511
+# XS-7500 settings; TX/RX evidence is recorded separately in docs/protocol.md.
 OPCODE_WIDE_SOUND = 0x0175
 OPCODE_CHANNEL = 0x0137
 OPCODE_DISPLAY_CONTENT = 0x0143

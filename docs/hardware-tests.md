@@ -93,7 +93,7 @@ Preset, Display content/light and Auto power. Tone/balance ranges are −10..+10
 0.5 dB steps, EQ −6..+6 dB in whole dB, highpass 10..140 Hz and crossover 20..140 Hz.
 The crossover lower bound was observed on the device, not in a received HEX capture.
 Confirmed RX is readback evidence; command and range evidence is separated in the
-[beta 5 protocol table](protocol.md#beta-5-confirmed-rx-and-separate-tx-evidence).
+[current protocol table](protocol.md#confirmed-rx-and-tx-evidence-updated-for-beta-6).
 
 Local tests exercise the common standalone/bulk decoder, zero padding, unknown/invalid
 frames, device-authoritative state, complete EQ writes, default-enabled controls, early
@@ -114,3 +114,32 @@ Still to test on the real device through HA:
 
 Existing unique IDs and config entries are retained. The README contains the acceptance steps.
 Preset Save, XS pairing and reset remain excluded; do not repeat reset-opcode experiments.
+
+## v0.2.0-beta.6: beta 5 hardware results and targeted corrections
+
+The owner confirmed XS-7500 TX `75` (Wide Sound), `37` (Stereo/Mono), `1B` (Auto power),
+`43` (Display content) and `45` (Display light). Extended bulk queries, initial state
+synchronization, preset recall through HA and at the device, and automatic reconnect with
+complete status refresh passed the real-device tests. This report does not enumerate every
+possible raw value or every HA/ESPHome version.
+
+The full EQ `1105...` write did not work. Beta 6 replaces it with the original indexed
+format and retains the complete RX/bulk path. The replacement and the explicit save-preset
+action have their separate TX verification status in the protocol table. The owner observed
+no recognizable BLE status notification from manual Bluetooth pairing at the device.
+
+Local validation adapts the existing EQ, save, entity-category and synchronization tests.
+One additional scenario covers the new refresh button, concurrent presses, retention of
+confirmed state and a delayed repeated bulk preset reply. No CCCD changes or physical
+commands were made during development; the HA boundary remains stubbed on Windows.
+
+Remaining real-device checks for beta 6:
+
+- Indexed EQ, especially 16 kHz +2 dB (`11020408`), full RX update and unchanged other bands.
+- Explicit saves to slots 1–3, checked through a separate subsequent recall; no claimed
+  confirmation or automatic save/recall/retry.
+- Refresh button with stable visible state, Configuration grouping, Custom/Individuell and
+  short ascending EQ names. Existing IDs and user-customized names must remain intact.
+- Repeat automatic lifecycle/recall synchronization and X-2 controls as regressions.
+
+XS pairing and factory reset remain blocked. No HA deployment or merge into main was performed.

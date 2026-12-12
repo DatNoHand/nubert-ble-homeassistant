@@ -18,9 +18,9 @@ The integration automatically selects a profile using those names and allows a m
 | Live volume updates | Supported | Confirmed over ESPHome, including immediate HDMI-CEC changes |
 | Bass, Mid-High, Balance, Highpass, crossover | Supported | Full ranges below, device-authoritative readback |
 | Loudness, Analog gain, recall presets 1–3 | Supported | Supported with device-authoritative readback |
-| 5-band EQ | Supported | Five number entities; full-state writes preserve the other four bands |
+| 5-band EQ | Supported | Five number entities; indexed writes change only one band |
 | Wide Sound, Channel, Display content/light, Auto power | Not added | Enabled by default |
-| Save preset | Supported | Excluded |
+| Save preset | Supported | Separate explicit save action for slots 1–3 |
 | Bluetooth pairing trigger | Supported | Blocked: `2F0101` displayed **Reset all** |
 
 Model profiles centralize command support, input encoding/decoding, power semantics and status
@@ -51,7 +51,7 @@ attenuating the left channel. Values outside the declared ranges/steps are rejec
 The XS-7500 is the source of truth: writes alone do not set HA state. A common model decoder
 handles standalone notifications and bulk fields, including EQ. Unknown fields/invalid values
 are ignored. All states, including power and EQ, begin unknown until reported by the speaker.
-EQ writes require all five current bands to be known; unknown bands are never replaced with
+EQ writes address only the selected band; other bands are never copied or replaced with
 flat/default values. Commands are sent only for explicit control actions, never to restore HA
 settings on connection. The [protocol reference](docs/protocol.md) records TX/RX evidence separately.
 
@@ -61,6 +61,16 @@ entities register are retained and replayed on registration. A confirmed preset 
 either HA or the remote invalidates affected settings and uses the same coalesced read path.
 Preset `0` means custom/no active preset, not a fourth recall option. Query responses cannot
 recursively trigger another refresh. Unsolicited preset events during a read get a trailing pass.
+Preset zero is displayed as **Custom / Individuell**; choosing that display-only option sends
+no recall command. The **Refresh status / Status aktualisieren** button uses the same read path
+and keeps confirmed values while new replies arrive. A repeated bulk active-preset value is
+not treated as another recall. An actual recall can invalidate the affected sound settings;
+power, source and configuration settings are retained. Reconnection starts a fresh snapshot.
+
+Main controls remain under **Controls**. Channel, Display content/light, Auto power, Refresh
+status and Save to preset are grouped under **Configuration**. EQ labels use `EQ 1: 60 Hz`
+through `EQ 5: 16 kHz` for a short, ascending alphabetical order. Existing entity IDs and unique
+IDs are preserved; an existing user-customized entity name is not overwritten.
 
 ## Requirements
 
@@ -78,8 +88,9 @@ The test baseline uses the BLE library versions from **Home Assistant 2026.11.0*
 XS-7500/ESPHome bidirectional transport was successfully tested with `v0.2.0-beta.1`:
 connection, available entities, HA volume writes and immediate HDMI-CEC volume updates.
 Beta 2 was also successfully tested for power, bidirectional volume, mute/unmute and input
-selection. Beta 5 incorporates the subsequently supplied RX mappings and ranges. Its integrated
-controls, extended queries and startup/recall synchronization need a real HA acceptance run.
+selection. Beta 5 hardware tests also confirmed Wide Sound, Channel, Auto power, Display
+content/light, the extended queries, initial synchronization, preset recall through HA and
+the physical device, and automatic reconnect with complete status refresh.
 See the [hardware test record](docs/hardware-tests.md).
 
 **Will not work on macOS.** The Nubert X-2 exposes no CCCD descriptor on its control characteristic. CoreBluetooth refuses to subscribe without one, BlueZ tolerates it fine. See [`docs/protocol.md`](docs/protocol.md) for the full write-up.
@@ -109,8 +120,9 @@ cannot load version 2 entries without restoring the earlier configuration.
 The XS-7500 media player keeps its existing ID. Beta 3 restores the verified DSP number/switch
 and recall-preset entities using the same address/key unique IDs as beta 1. Beta 5 restores
 the five XS EQ number entities with the existing address/key unique IDs and adds setting
-selects plus Auto power. Save-preset and pairing entities remain absent; old registry entries
-for them may remain unavailable.
+selects plus Auto power. Beta 6 restores the separate save-preset select with its original
+`_save_preset_select` unique-ID suffix and adds a refresh button. XS pairing entities remain
+absent; old registry entries for them may remain unavailable.
 The integration does not delete them. X-2 retains all its existing platforms.
 
 Model choices, the unresolved-model message and balance-direction text are localized in
@@ -124,10 +136,13 @@ service calls and automations.
   XS-7500 waits for actual RX data even after a successful HA write. The X-2 has no confirmed
   power readback and retains its explicit-write optimistic core controls; its initial power
   is now unknown too. X-2 command formats, DSP ranges, EQ formula and status queries are retained.
-- **Extended XS status queries need a hardware acceptance run.** Startup and recall use the
+- Startup and recall use the hardware-tested **extended XS status queries**: the
   three existing bulk queries plus a fourth for EQ, Channel, Display content and Preset.
   Missing replies leave the corresponding values unknown. No inferred control writes are used
   to discover capabilities, initialize settings or poll status.
+- **Preset Save has no confirmed XS acknowledgement.** Choosing a save slot sends one command
+  for that explicit action. The select remains unknown rather than implying a successful save;
+  it does not change the active recall slot, retry automatically or save during refresh.
 - **Potentially destructive pairing opcode:** `2F0101` displayed “Reset all” on XS-7500.
   The entire `0x012F` opcode is blocked there, including payload `00`. No XS pairing button
   is created. Unknown/unresolved models cannot start communication or send any writes; the
@@ -188,7 +203,7 @@ write. Share only anonymized logs; other HA/library connection logs may still co
 
 ### XS-7500 proxy acceptance test (manual)
 
-1. Back up HA, install beta 5 and restart; keep the existing config entry. Close
+1. Back up HA, install beta 6 and restart; keep the existing config entry. Close
    X-Remote/nRF Connect so the BLE connection is free. Check that the selected model is
    XS-7500 and the media-player ID is unchanged. Check the manual override in Configure.
 2. Enable debug logging for `custom_components.nubert_ble`. On affected ESPHome connections,
@@ -203,14 +218,18 @@ write. Share only anonymized logs; other HA/library connection logs may still co
    unidentified input code `0x09`.
 5. Test the full tone/frequency ranges and balance direction. Test Loudness independently
    of Wide Sound, then Channel, Display content/light and Auto power. Test each EQ band;
-   verify that all four other bands remain unchanged and all RX values reach HA. An EQ action
-   before the full EQ state arrives must send nothing.
+   verify that a 16 kHz +2 dB action sends `11020408`, all four other bands remain unchanged,
+   and the full RX response updates HA. The obsolete `1105...` write must never appear.
 6. Recall presets 1–3 through HA and the remote. Check one coalesced status refresh and actual
    parameter readback; confirm `480100` clears the active preset without another recall.
-   Do not send `2F01..`, preset-save commands or unidentified inputs.
-7. Restart the proxy, then verify automatic recovery and further volume updates. Reload and
+7. Test the separate Configuration save selector for slots 1–3, then recall the saved slot
+   explicitly to check the actual result. Save selection must not claim success or change the
+   active recall state. Press Refresh status repeatedly and check one coalesced read pass,
+   retained confirmed values and correct Configuration/Controls grouping. Check Custom/Individuell
+   and ascending short EQ labels. Do not send `2F01..` or unidentified inputs.
+8. Restart the proxy, then verify automatic recovery and further volume updates. Reload and
    unload the integration and confirm the proxy connection slot is released.
-8. Also check a local BlueZ/X-2 connection to confirm the regular notify path and full X-2
+9. Also check a local BlueZ/X-2 connection to confirm the regular notify path and full X-2
    control set still work.
 
 Report versions, notify mode, errors and anonymized status frames if decoding fails. Remove

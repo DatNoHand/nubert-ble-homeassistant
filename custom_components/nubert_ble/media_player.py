@@ -51,6 +51,7 @@ class NubertMediaPlayer(MediaPlayerEntity):
     _attr_has_entity_name = True
     _attr_should_poll = False
     _attr_name = None
+    _attr_translation_key = "speaker"
     _attr_device_class = MediaPlayerDeviceClass.RECEIVER
     _attr_supported_features = SUPPORTED_FEATURES
     _attr_sound_mode_list = SOUND_MODE_LIST
@@ -59,6 +60,8 @@ class NubertMediaPlayer(MediaPlayerEntity):
         self._device = device
         self._attr_source_list = list(device.profile.inputs)
         self._attr_supported_features = SUPPORTED_FEATURES
+        if device.profile.authoritative_state:
+            self._attr_sound_mode_list = ["custom", *SOUND_MODE_LIST]
         if not device.profile.supports(OPCODE_PRESET):
             self._attr_supported_features &= ~MediaPlayerEntityFeature.SELECT_SOUND_MODE
             self._attr_sound_mode_list = None
@@ -109,7 +112,7 @@ class NubertMediaPlayer(MediaPlayerEntity):
     @property
     def sound_mode(self) -> str | None:
         preset = self._device.state.preset
-        return str(preset) if preset else None
+        return "custom" if preset == 0 else str(preset) if preset is not None else None
 
     async def async_turn_on(self) -> None:
         await self._device.async_write(OPCODE_POWER, self._device.profile.encode_power(True))
@@ -131,6 +134,8 @@ class NubertMediaPlayer(MediaPlayerEntity):
         await self._device.async_write(OPCODE_INPUT, value)
 
     async def async_select_sound_mode(self, sound_mode: str) -> None:
+        if sound_mode == "custom":
+            return
         preset_index = int(sound_mode)
         await self._device.async_write(OPCODE_PRESET, bytes([preset_index]))
 

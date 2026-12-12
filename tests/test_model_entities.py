@@ -82,7 +82,7 @@ def test_write_failure_does_not_change_optimistic_state(ha_runtime, model):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("platform,count,xs_count", [("number", 10, 10), ("switch", 2, 3), ("select", 2, 5), ("button", 1, 0)])
+@pytest.mark.parametrize("platform,count,xs_count", [("number", 10, 10), ("switch", 2, 3), ("select", 2, 6), ("button", 2, 1)])
 @pytest.mark.parametrize("model", ["x2", "xs_7500"])
 def test_platforms_only_create_supported_entities(ha_runtime, platform, count, xs_count, model):
     async def run():
@@ -95,6 +95,12 @@ def test_platforms_only_create_supported_entities(ha_runtime, platform, count, x
         await module.async_setup_entry(hass, entry, entities.extend)
         assert len(entities) == (count if model == "x2" else xs_count)
         assert all(entity._attr_unique_id.startswith("test_") for entity in entities)
+        config_keys = {"channel", "display_content", "display_light", "auto_power", "refresh_status", "save_preset_select"}
+        for entity in entities:
+            desc = getattr(entity, "entity_description", None)
+            category = getattr(entity, "_attr_entity_category", getattr(desc, "entity_category", None))
+            key = entity._attr_unique_id.removeprefix("test_")
+            assert category == ("config" if key in config_keys else None)
     asyncio.run(run())
 
 
@@ -126,4 +132,4 @@ def test_xs_uses_verified_dsp_and_power_reports(ha_runtime):
     assert device.state.bass_db == 5
     assert device.state.volume_db == -54
     with pytest.raises(ValueError, match="not supported"):
-        asyncio.run(device.async_write(profiles.const.OPCODE_SAVE_PRESET, b"\x01"))
+        asyncio.run(device.async_write(profiles.const.OPCODE_BT_PAIRING, b"\x01"))

@@ -96,11 +96,11 @@ def test_recall_slots_and_invalidation(ha_runtime, slot, platform):
         entry = SimpleNamespace(data={"address": "test"}, title="test")
         if platform == "select":
             entity = module.NubertPresetSelect(device, entry)
-            assert entity._attr_options == ["1", "2", "3"]
+            assert entity._attr_options == ["custom", "1", "2", "3"]
             await entity.async_select_option(str(slot))
         else:
             entity = module.NubertMediaPlayer(device, entry)
-            assert entity._attr_sound_mode_list == ["1", "2", "3"]
+            assert entity._attr_sound_mode_list == ["custom", "1", "2", "3"]
             await entity.async_select_sound_mode(str(slot))
         assert device._client.write_gatt_char.call_args.args[1] == bytes([0x49, 1, slot])
         assert device.state.preset is None
@@ -157,7 +157,7 @@ def test_unresolved_device_neither_connects_nor_primes(ha_runtime):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("packet", ["11020006", "400110", "470101"])
+@pytest.mark.parametrize("packet", ["11050606060606", "400110", "470100"])
 def test_unverified_functions_remain_blocked(ha_runtime, packet):
     async def run():
         device = make_device(ha_runtime)
@@ -236,7 +236,7 @@ def test_legacy_eq_query_and_save_remain_available(ha_runtime, packet):
     asyncio.run(run())
 
 
-def test_inferred_setting_commands_are_default_enabled_and_wait_for_rx(ha_runtime):
+def test_setting_commands_and_explicit_save_wait_for_rx(ha_runtime):
     async def run():
         device = make_device(ha_runtime)
         module = ha_runtime.load("select")
@@ -256,37 +256,67 @@ def test_inferred_setting_commands_are_default_enabled_and_wait_for_rx(ha_runtim
             with pytest.raises(ValueError):
                 await entity.async_select_option("unsupported")
             assert device._client.write_gatt_char.await_count == before
+        save = module.NubertSavePresetSelect(device, entry)
+        assert save._attr_unique_id == "test_save_preset_select"
+        assert save._attr_entity_category == "config" and save.current_option is None
+        refresh = device.async_refresh_status = AsyncMock()
+        device.state.preset = 2
+        for slot in (1, 2, 3):
+            before = device._client.write_gatt_char.await_count
+            await save.async_select_option(str(slot))
+            assert device._client.write_gatt_char.await_count == before + 1
+            assert device._client.write_gatt_char.call_args.args[1] == bytes([0x47, 1, slot])
+            assert save.current_option is None and device.state.preset == 2
+        device._client.write_gatt_char.side_effect = ConnectionError("offline")
+        with pytest.raises(ConnectionError):
+            await save.async_select_option("1")
+        assert save.current_option is None
+        refresh.assert_not_awaited()  # No automatic save repetition or follow-up.
+        device._client.write_gatt_char.side_effect = None
+        for option in ("0", "4"):
+            before = device._client.write_gatt_char.await_count
+            with pytest.raises(ValueError):
+                await save.async_select_option(option)
+            assert device._client.write_gatt_char.await_count == before
+        for entity, action in (
+            (module.NubertPresetSelect(device, entry), "async_select_option"),
+            (ha_runtime.load("media_player").NubertMediaPlayer(device, SimpleNamespace(data={"address":"test"}, title="test")), "async_select_sound_mode"),
+        ):
+            before = device._client.write_gatt_char.await_count
+            await getattr(entity, action)("custom")
+            assert device._client.write_gatt_char.await_count == before
     asyncio.run(run())
 
 
-def test_full_eq_requires_known_bands_and_preserves_four_current_values(ha_runtime):
+def test_indexed_eq_only_writes_the_changed_band_with_xs_encoding(ha_runtime):
     async def run():
         device = make_device(ha_runtime)
         module = ha_runtime.load("number")
         entry = SimpleNamespace(data={"address":"test"})
         entities = [module.NubertNumber(device, entry, desc) for desc in module.DESCRIPTIONS if desc.band_index is not None]
-        for entity in entities:
+        for index, entity in enumerate(entities):
             desc = entity.entity_description
             assert (desc.native_min_value, desc.native_max_value, desc.native_step) == (-6, 6, 1)
             assert entity.native_value is None
-            with pytest.raises(ValueError, match="complete current EQ"):
-                await entity.async_set_native_value(0)
-        device.state.eq_bands = [6, 6, None, 6, 6]
-        for send in (device.async_write(0x0511, b"\x06" * 5), device._write_packet(bytes.fromhex("11050606060606"))):
-            with pytest.raises(ValueError, match="complete current EQ"):
-                await send
-        device._client.write_gatt_char.assert_not_awaited()
+            assert desc.translation_key == "eq_frequency"
+            assert desc.translation_placeholders["index"] == str(index + 1)
+            assert entity._attr_unique_id == f"test_eq_band_{index}"
+            await entity.async_set_native_value(0)
+            assert device._client.write_gatt_char.call_args.args[1] == bytes([0x11, 2, index, 6])
+            assert device.state.eq_bands == [None] * 5  # Other bands need not be invented/read.
         device._handle_indication(None, bytearray.fromhex("1005000306090c"))
         raw = list(device.state.eq_bands)
         for index, entity in enumerate(entities):
             assert entity.native_value == raw[index] - 6
-            target = 6 - index
+            target = 6 - index  # Index 4 -> +2 dB -> exactly 11020408.
             await entity.async_set_native_value(target)
             expected = raw.copy()
             expected[index] = target + 6
             packet = device._client.write_gatt_char.call_args.args[1]
-            assert packet == bytes([0x11, 5, *expected])
+            assert packet == bytes([0x11, 2, index, target + 6])
             assert device.state.eq_bands == raw  # No optimistic update.
+            device._handle_indication(None, bytearray([0x10, 2, index, target + 6]))
+            assert device.state.eq_bands == raw  # No inferred indexed XS RX decoder.
             device._handle_indication(None, bytearray([0x10, 5, *expected]))
             raw = expected
             assert entity.native_value == target
@@ -294,8 +324,11 @@ def test_full_eq_requires_known_bands_and_preserves_four_current_values(ha_runti
         for value in (-7, 7, 0.5, float("nan")):
             with pytest.raises(ValueError):
                 await entities[0].async_set_native_value(value)
-        for payload in (b"\x06" * 4, b"\x06" * 6, bytes([13, 6, 6, 6, 6])):
+        for payload in (b"\x06", b"\x00\x06\x06", b"\x05\x06", b"\x04\x0d"):
             with pytest.raises(ValueError):
-                await device.async_write(0x0511, payload)
+                await device.async_write(0x0211, payload)
+        for send in (device.async_write(0x0511, b"\x06" * 5), device._write_packet(bytes.fromhex("11050606060606"))):
+            with pytest.raises(ValueError):
+                await send
         assert device._client.write_gatt_char.await_count == before
     asyncio.run(run())

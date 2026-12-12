@@ -30,6 +30,7 @@ def test_translation_completeness_and_placeholders(language):
         placeholders = {field for _, field, _, _ in formatter.parse(value) if field}
         assert placeholders == {field for _, field, _, _ in formatter.parse(translated[key]) if field}
     assert {key[-1] for key in translated if key[:3] == ("selector", "model", "options")} == {"auto", "x2", "xs_7500"}
+    assert translated[("entity", "select", "preset", "state", "custom")] == ("Individuell" if language == "de" else "Custom")
     for key, options in {
         "channel": {"stereo", "mono"}, "display_content": {"volume", "logo"},
         "display_light": {"normal", "auto_dim", "auto_off"},

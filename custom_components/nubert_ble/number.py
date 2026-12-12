@@ -143,13 +143,14 @@ async def async_setup_entry(
     device: NubertDevice = hass.data[DOMAIN][entry.entry_id]
     async_add_entities(
         NubertNumber(device, entry, desc) for desc in DESCRIPTIONS
-        if device.profile.supports(device.profile.eq_write_opcode if desc.band_index is not None else desc.opcode)
+        if device.profile.supports(desc.opcode)
     )
 
 
 class NubertNumber(NumberEntity):
     _attr_has_entity_name = True
     _attr_should_poll = False
+    _attr_icon = "mdi:tune-vertical"
     entity_description: NubertNumberDescription
 
     def __init__(
@@ -157,11 +158,15 @@ class NubertNumber(NumberEntity):
     ) -> None:
         if description.band_index is not None and device.profile.reads_eq:
             description = replace(
-                description, opcode=device.profile.eq_write_opcode,
+                description, translation_key="eq_frequency",
                 native_min_value=-6, native_max_value=6, native_step=1,
                 to_byte=lambda db: round(db + 6),
-                translation_placeholders={"band": ("60 Hz", "240 Hz", "1 kHz", "3.5 kHz", "16 kHz")[description.band_index]},
+                translation_placeholders={
+                    "index": str(description.band_index + 1),
+                    "band": ("60 Hz", "240 Hz", "1 kHz", "3.5 kHz", "16 kHz")[description.band_index],
+                },
             )
+            self._attr_icon = "mdi:equalizer"
         if (control := device.profile.write_control(description.opcode)) is not None:
             description = replace(
                 description, native_min_value=min(control.values), native_max_value=max(control.values),
@@ -194,8 +199,6 @@ class NubertNumber(NumberEntity):
         if desc.band_index is not None and self._device.profile.reads_eq:
             if not -6 <= value <= 6 or value != round(value):
                 raise ValueError("EQ requires whole dB values from -6 to +6")
-            await self._device.async_set_eq_band(desc.band_index, desc.to_byte(value))
-            return
         if (control := self._device.profile.write_control(desc.opcode)) is not None:
             control.validate_value(value)
         byte_value = desc.to_byte(value)

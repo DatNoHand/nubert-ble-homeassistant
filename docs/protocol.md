@@ -74,13 +74,13 @@ The specialized entity translation changes its label but not its `balance` uniqu
 
 Beta 5 no longer makes optimistic XS state changes after writes: device notifications win.
 `490100` showed no recognizable action and is not offered or accepted by the XS writer.
-Saving presets and Bluetooth pairing remain excluded on XS-7500.
+Beta 6 adds an explicit save-preset action; Bluetooth pairing and reset remain excluded.
 
-### Beta 5: confirmed RX and separate TX evidence
+### Confirmed RX and TX evidence (updated for beta 6)
 
 The owner supplied all RX mappings and the ranges below as practically confirmed. TX entries
-marked **inferred** are derived from the protocol pattern and are **not hardware-verified**.
-Per the owner's beta 5 instruction, their regular control entities are enabled by default;
+marked **not hardware-verified** are enabled for the owner's next physical tests.
+Their regular control entities are enabled by default;
 they are written only after explicit user/control actions, never at connection or during refresh.
 
 | Function | TX format | RX tag/subcode | Values / TX evidence |
@@ -93,16 +93,17 @@ they are written only after explicit user/control actions, never at connection o
 | Mid-High | `2301vv` | `22` | raw `00`..`28`; individual writes above verified |
 | Balance | `2501vv` | `24` | raw `00`..`28`; individual writes above verified |
 | Loudness | **`2B02vv`** | `2A` | `00` off, `01` on; write verified; retain `02` TX header |
-| Wide Sound | `7501vv` | `74` | `00`..`04`; **inferred TX** |
-| Equalizer | `1105b1b2b3b4b5` | `10` | raw `00`..`0C` per band; **inferred TX** |
+| Wide Sound | `7501vv` | `74` | `00`..`04`; **write verified in beta 5 hardware tests** |
+| Equalizer | `1102<index><raw>` | `10` (full five bands) | index `00`..`04`, raw `00`..`0C`; **not hardware-verified** |
 | System highpass | `2701vv` | `26` | 10..140 Hz, 1 Hz steps; individual writes above verified |
 | Subwoofer crossover | `2901vv` | `28` | 20..140 Hz, 1 Hz steps; individual writes above verified |
 | Analog gain | `3301vv` | `32` | `00` 0 dB, `01` +6 dB; write verified |
-| Channel | `3701vv` | `36` | `00` stereo, `01` mono; **inferred TX** |
+| Channel | `3701vv` | `36` | `00` stereo, `01` mono; **write verified in beta 5 hardware tests** |
 | Recall preset | `4901vv` | `48` | `01`..`03`; write verified; RX `00` = custom/no active preset |
-| Display content | `4301vv` | `42` | `00` volume, `01` logo; **inferred TX** |
-| Display light | `4501vv` | `44` | `00` normal, `01` auto dim, `02` auto off; **inferred TX** |
-| Auto power | `1B01vv` | `1A` | `00` off, `01` on; **inferred TX** |
+| Save preset | `4701vv` | No verified acknowledgement | slots `01`..`03`; **not hardware-verified** |
+| Display content | `4301vv` | `42` | `00` volume, `01` logo; **write verified in beta 5 hardware tests** |
+| Display light | `4501vv` | `44` | `00` normal, `01` auto dim, `02` auto off; **write verified in beta 5 hardware tests** |
+| Auto power | `1B01vv` | `1A` | `00` off, `01` on; **write verified in beta 5 hardware tests** |
 
 Command bytes, tags and raw values are hexadecimal; frequency ranges are decimal Hz. The
 20 Hz subwoofer lower bound was confirmed at the device, not in the received HEX capture.
@@ -115,16 +116,29 @@ independent; a combined notification updates both without conflating them.
 
 EQ RX is `10 05 B1 B2 B3 B4 B5`, in order 60 Hz, 240 Hz, 1 kHz, 3.5 kHz, 16 kHz.
 Each raw band decodes as `raw - 6` dB (−6..+6, whole dB), with neutral `10050606060606`.
-All five raw values are stored together. A band action builds `11 05` plus all five current
-values, changing only that band. If any band is unknown, no write is sent. The legacy X-2
-indexed `1102<index><value>` write and its different EQ formula remain unchanged.
+All five raw values are stored together. **The beta 5 `11 05 B1 B2 B3 B4 B5` TX format failed
+the hardware test and is removed/blocked.** Beta 6 reuses the original integration's indexed
+`11 02 <index> <raw>` write, with XS raw = dB + 6. Index `00` = 60 Hz, `01` = 240 Hz,
+`02` = 1 kHz, `03` = 3.5 kHz, `04` = 16 kHz. Example: **`11020408` = 16 kHz +2 dB**.
+Only that band is transmitted; there is no read-modify-write of the other four bands, so
+their values can remain unknown. The indexed XS write still requires hardware verification;
+the existing full RX decoder and EQ bulk query are retained. X-2 keeps its indexed format
+and its own different EQ dB formula. XS does not infer a new indexed RX echo from this TX.
+
+The explicit save action sends `470101`, `470102` or `470103`, exactly once per action.
+It is a separate Configuration select with the original `_save_preset_select` unique ID.
+There is no verified save acknowledgement: a GATT write response is transport acceptance,
+not evidence that the slot was saved. XS does not display a successful save, update the active
+preset, issue an automatic recall or retry the save. No save command is part of startup,
+refresh, reconnect or preset-recall processing.
 
 ### Initial and preset status synchronization
 
 After notification subscription, start/reload/reconnect run the original three bulk queries
 and the additional XS query **`860410364248`** (EQ, Channel, Display content, Preset).
-The added query follows the existing read format; its actual device response still needs a
-hardware run. Wide Sound `74`, Display light `44` and Auto power `1A` are in the original
+The owner confirmed this extended query, initial synchronization, recalls through HA and the
+device, and automatic reconnect with complete status refresh in beta 5 hardware tests.
+Wide Sound `74`, Display light `44` and Auto power `1A` are in the original
 queries. The legacy X-2 `400110` EQ trigger is not used on XS-7500.
 
 Bulk RX is `86 <length> <tag> <value-length> <value> ...`. An entirely zero suffix is
@@ -143,7 +157,15 @@ and requests the same read sequence. The event is independent of which HA entity
 remote initiated it. Concurrent requests and duplicate confirmations are coalesced. A new
 standalone recall during an in-flight read schedules a trailing pass; preset fields in query
 responses do not recursively request more reads. `480100` records custom/no active preset,
-does not offer recall slot zero and does not trigger a recall refresh. Unknown `E40100` is ignored.
+is displayed as Custom/Individuell, offers no recall-zero write and does not trigger a recall
+refresh. Selecting the display-only `custom` option sends nothing. Unknown `E40100` is ignored.
+
+The Configuration refresh button calls the same coalesced read path. Ordinary refreshes keep
+last confirmed values, including while requests are in flight or an active preset is repeated
+in a delayed bulk reply. Initial or unchanged bulk preset status is not a new recall. An actual
+recall only invalidates affected DSP/EQ state; power, input and configuration status remain
+available. New connections still discard the old snapshot to avoid presenting disconnected
+state as newly confirmed. Missing or invalid fields cannot invent values.
 
 ### Potentially destructive opcode: `0x012F`
 
@@ -151,6 +173,8 @@ does not offer recall slot zero and does not trigger a recall refresh. Unknown `
 This establishes potentially destructive behavior, not that a complete factory reset was
 performed. It is not a verified XS Bluetooth-pairing command. The entire opcode is explicitly
 blocked for XS, including `2F0100`; no pairing entity is supplied.
+Manual Bluetooth pairing on the device produced no recognizable BLE status notification in
+the owner's hardware test. No pairing-state decoder or pairing/reset command is inferred.
 
 The X-2 implementation retains its original pairing button payload `2F0100`. The owner also
 reports `2F0101` as pairing behavior on X-4000. Neither observation transfers to XS-7500.

@@ -7,7 +7,7 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_ADDRESS
+from homeassistant.const import CONF_ADDRESS, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -25,17 +25,20 @@ class NubertSwitchDescription(SwitchEntityDescription):
 DESCRIPTIONS: tuple[NubertSwitchDescription, ...] = (
     NubertSwitchDescription(
         key="auto_power", translation_key="auto_power", opcode=OPCODE_AUTO_POWER,
+        entity_category=EntityCategory.CONFIG, icon="mdi:power-settings",
         get_value=lambda d: d.state.auto_power,
     ),
     NubertSwitchDescription(
         key="loudness",
         translation_key="loudness",
+        icon="mdi:volume-plus",
         opcode=OPCODE_LOUDNESS,
         get_value=lambda d: d.state.loudness,
     ),
     NubertSwitchDescription(
         key="analog_gain",
         translation_key="analog_gain",
+        icon="mdi:amplifier",
         opcode=OPCODE_ANALOG_GAIN,
         get_value=lambda d: d.state.analog_gain,
     ),

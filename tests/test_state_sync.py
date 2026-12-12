@@ -96,8 +96,8 @@ def test_early_and_later_packets_update_every_entity_and_remove_listeners(ha_run
         by_id = {entity._attr_unique_id: entity for entity in entities}
         assert by_id["test_media_player"].source == "Port (HDMI-ARC)"
         assert by_id["test_media_player"].state == "on"
-        assert by_id["test_media_player"].sound_mode is None  # Known custom preset 0.
-        assert by_id["test_preset"].current_option is None
+        assert by_id["test_media_player"].sound_mode == "custom"
+        assert by_id["test_preset"].current_option == "custom"
         assert by_id["test_bass"].native_value == -10
         assert by_id["test_loudness"].is_on is True
         assert by_id["test_channel"].current_option == "mono"
@@ -264,4 +264,47 @@ def test_recall_during_initial_queries_gets_one_trailing_pass(ha_runtime, monkey
         monkeypatch.setattr(speaker, "_prime_status", prime)
         await speaker.async_refresh_status(delay=0)
         assert passes == 2 and speaker.state.bass_db == 2.0
+    asyncio.run(run())
+
+
+def test_refresh_button_coalesces_and_retains_confirmed_state(ha_runtime):
+    async def run():
+        speaker = device(ha_runtime)
+        speaker._client = SimpleNamespace(is_connected=True, write_gatt_char=AsyncMock())
+        speaker._handle_indication(None, bytearray(bulk(FIELDS)))
+        speaker.state.preset = 2
+        speaker.state.available = True
+        before = asdict(speaker.state)
+        module = ha_runtime.load("button")
+        button = module.NubertButton(speaker, SimpleNamespace(data={"address":"test"}),
+                                    next(desc for desc in module.DESCRIPTIONS if desc.key == "refresh_status"))
+        entered, finish = asyncio.Event(), asyncio.Event()
+        reads = []
+
+        async def prime():
+            reads.append(True)
+            entered.set()
+            await finish.wait()
+            speaker._handle_indication(None, bytearray(bulk({0x48:b"\x02", 0x20:b"\x16"})))
+
+        speaker._prime_status = prime
+        first = asyncio.create_task(button.async_press())
+        await entered.wait()
+        second = asyncio.create_task(button.async_press())
+        await asyncio.sleep(0)
+        assert asdict(speaker.state) == before
+        finish.set()
+        await asyncio.gather(first, second)
+        assert reads == [True] and speaker.state.bass_db == 1
+        assert speaker.state.eq_bands == before["eq_bands"]
+        # A late reply after completion with the same active preset is no new recall.
+        speaker._handle_indication(None, bytearray(bulk({0x48:b"\x02"})))
+        assert speaker.state.bass_db == 1 and len(reads) == 1
+        assert speaker.state.available and speaker.state.display_light == 2
+        speaker._client.write_gatt_char.assert_not_awaited()
+        confirmed = asdict(speaker.state)
+        speaker._prime_status = AsyncMock(side_effect=ConnectionError("offline"))
+        with pytest.raises(ConnectionError):
+            await button.async_press()
+        assert asdict(speaker.state) == confirmed
     asyncio.run(run())
