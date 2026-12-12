@@ -1,7 +1,4 @@
-"""Pure encode/decode helpers for Nubert BLE protocols. No BLE I/O here -- keeps this
-fully unit-testable without hardware. See docs/concepts/nubert-ble-protocol.md (infrastructure
-repo) for how these were derived.
-"""
+"""Pure Nubert wire helpers, independent of BLE and Home Assistant. See docs/protocol.md."""
 from __future__ import annotations
 
 from . import const

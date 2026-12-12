@@ -75,10 +75,7 @@ class NubertMediaPlayer(MediaPlayerEntity):
         )
 
     async def async_added_to_hass(self) -> None:
-        self.async_on_remove(self._device.add_listener(self._handle_update, replay=True))
-
-    def _handle_update(self) -> None:
-        self.async_write_ha_state()
+        self.async_on_remove(self._device.add_listener(self.async_write_ha_state, replay=True))
 
     @property
     def available(self) -> bool:

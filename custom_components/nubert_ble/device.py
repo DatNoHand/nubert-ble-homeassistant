@@ -58,7 +58,7 @@ class NubertDevice:
         self.hass = hass
         self.address = address
         self.profile = profile or UNKNOWN
-        self.state = NubertState(power_on=self.profile.initial_power_on)
+        self.state = NubertState()
         self._client: BleakClient | None = None
         self._notifications: NubertNotifications | None = None
         self._listeners: list[Callable[[], None]] = []
@@ -67,6 +67,8 @@ class NubertDevice:
         self._refresh_querying = False
         self._refresh_again = False
         self._refresh_recall_slots: set[int] = set()
+        # Values stay visible while pending; only valid RX clears their freshness flag.
+        self.pending_status: set[str] = set(self.profile.status_attributes)
         self._stopping = False
 
     def add_listener(self, callback: Callable[[], None], *, replay: bool = False) -> Callable[[], None]:
@@ -112,7 +114,8 @@ class NubertDevice:
                 self._client = await establish_connection(
                     BleakClient, ble_device, self.address, self._disconnected_callback
                 )
-                self.state = NubertState(power_on=self.profile.initial_power_on)
+                self.state = NubertState()
+                self.pending_status = set(self.profile.status_attributes)
                 self._notifications = NubertNotifications(self._client, self._handle_indication)
                 await self._notifications.async_start()
                 if not self._client.is_connected:
@@ -134,6 +137,7 @@ class NubertDevice:
                 backoff_idx = min(backoff_idx + 1, len(const.RECONNECT_BACKOFF_SECONDS) - 1)
 
     async def _cleanup_connection(self) -> None:
+        self.pending_status.update(self.profile.status_attributes)
         task, self._refresh_task = self._refresh_task, None
         if task is not None:
             task.cancel()
@@ -162,22 +166,24 @@ class NubertDevice:
         if self._notifications is not None:
             self._notifications.disconnected()
         self.state.available = False
+        self.pending_status.update(self.profile.status_attributes)
         self._notify_listeners()
 
     def _handle_indication(self, _sender: BleakGATTCharacteristic, data: bytearray) -> None:
         payload = bytes(data)
         diagnostics.log_received(_LOGGER, payload)
-        changed = False
+        updates, preset_event = {}, False
         blob = protocol.parse_status_blob(payload)
         if blob is not None:
-            changed = self._apply_status_blob(blob)
+            updates = self.profile.decode_status_blob(blob)
         elif (eq_bands := protocol.parse_eq_bands_push(payload)) is not None:
-            changed = self._apply_updates(self.profile.decode_status_value(0x10, eq_bands))
+            updates = self.profile.decode_status_value(0x10, eq_bands)
         else:
             echo = protocol.parse_echo(payload)
             if echo is not None:
-                changed = self._apply_echo(*echo)
-        if changed:
+                updates = self.profile.decode_echo(*echo)
+                preset_event = echo[0] == 0x0148
+        if self._apply_updates(updates, preset_event=preset_event):
             self._notify_listeners()
 
     async def _prime_status(self) -> None:
@@ -215,6 +221,7 @@ class NubertDevice:
         try:
             while True:
                 self._refresh_again = False
+                self.pending_status.update(self.profile.status_attributes)
                 await self._prime_status()
                 if not self._refresh_again:
                     break
@@ -227,7 +234,6 @@ class NubertDevice:
         await asyncio.shield(self._request_refresh(delay))
 
     def _apply_updates(self, updates: dict, *, preset_event: bool = False) -> bool:
-        invalidated = False
         recall = preset_event or (
             self.state.preset is not None and updates.get("preset", self.state.preset) != self.state.preset
         )
@@ -238,13 +244,8 @@ class NubertDevice:
                 idle = self._refresh_task is None or self._refresh_task.done()
                 new_event = preset_event and updates["preset"] not in self._refresh_recall_slots
                 if idle or new_event:
-                    # Only recalled sound settings are stale. A manual read, including
-                    # a repeated bulk preset value, must keep the confirmed snapshot.
-                    for attribute in ("bass_db", "mid_high_db", "balance_db", "highpass_hz",
-                                      "sub_crossover_hz", "loudness", "wide_sound"):
-                        setattr(self.state, attribute, None)
-                    self.state.eq_bands = [None] * const.EQ_BAND_COUNT
-                    invalidated = True
+                    # Preserve the last confirmed snapshot, but do not call it fresh.
+                    self.pending_status.update(self.profile.status_attributes)
                     if idle:
                         self._request_refresh()
                     elif self._refresh_querying:
@@ -261,13 +262,8 @@ class NubertDevice:
             else:
                 changed |= getattr(self.state, attribute) != value
                 setattr(self.state, attribute, value)
-        return changed or invalidated
-
-    def _apply_status_blob(self, blob: dict[int, bytes]) -> bool:
-        return self._apply_updates(self.profile.decode_status_blob(blob))
-
-    def _apply_echo(self, opcode: int, value: bytes) -> bool:
-        return self._apply_updates(self.profile.decode_echo(opcode, value), preset_event=opcode == 0x0148)
+                self.pending_status.discard(attribute)
+        return changed
 
     async def _write_packet(self, packet: bytes) -> None:
         if self.profile.id not in PROFILES:

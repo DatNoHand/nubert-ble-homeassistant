@@ -1,6 +1,5 @@
 """Device-authoritative initialization, notification delivery and recall refreshes."""
 import asyncio
-import importlib
 from dataclasses import asdict
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -30,15 +29,10 @@ def bulk(fields, padding=b""):
     return bytes([0x86, len(body)]) + body
 
 
-def device(ha_runtime, model="xs_7500"):
-    models = importlib.import_module("_nubert_transport_tests.models")
-    return ha_runtime.device_module.NubertDevice(object(), "test", models.PROFILES[model])
-
-
 def test_individual_and_bulk_status_have_identical_validated_decoding(ha_runtime, caplog):
     import logging
 
-    individual, combined = device(ha_runtime), device(ha_runtime)
+    individual, combined = ha_runtime.make_device(connected=False), ha_runtime.make_device(connected=False)
     for subcode, value in FIELDS.items():
         individual._handle_indication(None, bytearray([subcode, len(value)]) + value)
     with caplog.at_level(logging.DEBUG, logger=ha_runtime.device_module.__name__):
@@ -69,9 +63,14 @@ def test_individual_and_bulk_status_have_identical_validated_decoding(ha_runtime
 
 @pytest.mark.parametrize("model", ["x2", "xs_7500"])
 def test_no_assumed_initial_state_or_flat_eq(ha_runtime, model):
-    speaker = device(ha_runtime, model)
+    speaker = ha_runtime.make_device(model, connected=False)
     for key, value in asdict(speaker.state).items():
         assert value == ([None] * 5 if key == "eq_bands" else False if key == "available" else None)
+    speaker._handle_indication(None, bytearray.fromhex("10020006"))
+    assert "eq_bands" in speaker.pending_status  # One legacy band cannot confirm all five.
+    assert speaker.state.eq_bands == ([6, None, None, None, None] if model == "x2" else [None] * 5)
+    speaker._handle_indication(None, bytearray.fromhex("10050606060606"))
+    assert speaker.state.eq_bands == [6] * 5 and "eq_bands" not in speaker.pending_status
 
 
 async def add_entities(ha_runtime, speaker):
@@ -89,7 +88,7 @@ async def add_entities(ha_runtime, speaker):
 
 def test_early_and_later_packets_update_every_entity_and_remove_listeners(ha_runtime):
     async def run():
-        speaker = device(ha_runtime)
+        speaker = ha_runtime.make_device(connected=False)
         speaker._handle_indication(None, bytearray(bulk(FIELDS)))
         speaker.state.available = True
         entities = await add_entities(ha_runtime, speaker)
@@ -190,6 +189,8 @@ def test_start_reload_and_reconnect_read_fresh_state_without_restoring_ha_values
         assert speaker.state.available and speaker.state.power_on is False
         assert speaker.state.bass_db == 2 and speaker.state.volume_db == -50
         assert speaker.state.wide_sound is None and speaker.state.eq_bands == [None] * 5
+        assert {"wide_sound", "eq_bands"} <= speaker.pending_status
+        assert "volume_db" not in speaker.pending_status
         assert writes == list(speaker.profile.status_queries) * 2
         if action == "reconnect":
             assert all(entity.async_write_ha_state.call_count > 1 for entity in entities)
@@ -200,8 +201,7 @@ def test_start_reload_and_reconnect_read_fresh_state_without_restoring_ha_values
 
 def test_confirmed_preset_refresh_coalesces_without_feedback_and_cleans_up(ha_runtime, monkeypatch):
     async def run():
-        speaker = device(ha_runtime)
-        speaker._client = SimpleNamespace(is_connected=True, write_gatt_char=AsyncMock())
+        speaker = ha_runtime.make_device()
         entered, finish = asyncio.Event(), asyncio.Event()
         passes = []
 
@@ -213,18 +213,26 @@ def test_confirmed_preset_refresh_coalesces_without_feedback_and_cleans_up(ha_ru
             speaker._handle_indication(None, bytearray(bulk({0x48:b"\x02", 0x20:b"\x16"})))
 
         monkeypatch.setattr(speaker, "_prime_status", prime)
-        speaker.state.bass_db = -2
+        speaker._handle_indication(None, bytearray(bulk(FIELDS)))
+        speaker._handle_indication(None, bytearray.fromhex("200110"))
+        snapshot = asdict(speaker.state)
         await speaker.async_write(0x0149, b"\x02")
         assert speaker._refresh_task is None  # Wait for the device's confirmation.
         speaker._handle_indication(None, bytearray.fromhex("480102"))
         first_task = speaker._refresh_task
         speaker._handle_indication(None, bytearray.fromhex("480102"))
-        assert speaker._refresh_task is first_task and speaker.state.bass_db is None
+        assert speaker._refresh_task is first_task and speaker.state.bass_db == -2
+        assert asdict(speaker.state) == {**snapshot, "preset": 2}
+        assert "bass_db" in speaker.pending_status
+        speaker._handle_indication(None, bytearray.fromhex("200129"))
+        assert "bass_db" in speaker.pending_status and speaker.state.bass_db == -2
         await entered.wait()
         manual = asyncio.create_task(speaker.async_refresh_status())
         finish.set()
         await manual
         assert len(passes) == 1 and speaker.state.bass_db == 1
+        assert "bass_db" not in speaker.pending_status
+        assert "mid_high_db" in speaker.pending_status and speaker.state.mid_high_db == 10
         # A later recall of the same slot from the remote is still an event.
         speaker._handle_indication(None, bytearray.fromhex("480102"))
         await speaker._refresh_task
@@ -245,8 +253,7 @@ def test_confirmed_preset_refresh_coalesces_without_feedback_and_cleans_up(ha_ru
 
 def test_recall_during_initial_queries_gets_one_trailing_pass(ha_runtime, monkeypatch):
     async def run():
-        speaker = device(ha_runtime)
-        speaker._client = SimpleNamespace(is_connected=True, write_gatt_char=AsyncMock())
+        speaker = ha_runtime.make_device()
         passes = 0
 
         async def prime():
@@ -269,8 +276,7 @@ def test_recall_during_initial_queries_gets_one_trailing_pass(ha_runtime, monkey
 
 def test_refresh_button_coalesces_and_retains_confirmed_state(ha_runtime):
     async def run():
-        speaker = device(ha_runtime)
-        speaker._client = SimpleNamespace(is_connected=True, write_gatt_char=AsyncMock())
+        speaker = ha_runtime.make_device()
         speaker._handle_indication(None, bytearray(bulk(FIELDS)))
         speaker.state.preset = 2
         speaker.state.available = True
@@ -293,10 +299,12 @@ def test_refresh_button_coalesces_and_retains_confirmed_state(ha_runtime):
         second = asyncio.create_task(button.async_press())
         await asyncio.sleep(0)
         assert asdict(speaker.state) == before
+        assert {"bass_db", "eq_bands"} <= speaker.pending_status
         finish.set()
         await asyncio.gather(first, second)
         assert reads == [True] and speaker.state.bass_db == 1
         assert speaker.state.eq_bands == before["eq_bands"]
+        assert "eq_bands" in speaker.pending_status and "bass_db" not in speaker.pending_status
         # A late reply after completion with the same active preset is no new recall.
         speaker._handle_indication(None, bytearray(bulk({0x48:b"\x02"})))
         assert speaker.state.bass_db == 1 and len(reads) == 1
@@ -307,4 +315,7 @@ def test_refresh_button_coalesces_and_retains_confirmed_state(ha_runtime):
         with pytest.raises(ConnectionError):
             await button.async_press()
         assert asdict(speaker.state) == confirmed
+        assert speaker.pending_status == set(speaker.profile.status_attributes)
+        speaker._disconnected_callback(speaker._client)
+        assert not speaker.state.available and speaker.state.bass_db == 1
     asyncio.run(run())

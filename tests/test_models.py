@@ -1,6 +1,5 @@
 """Model payloads, capability boundaries and status interpretation."""
 import importlib
-from dataclasses import replace
 
 import pytest
 
@@ -20,11 +19,7 @@ def test_power_wire_semantics(models, model, on, off):
     assert profile.decode_power(bytes.fromhex(on)[-1]) is True
     assert profile.decode_power(bytes.fromhex(off)[-1]) is False
     assert profile.decode_power(2) is None
-    assert profile.power_status_opcode == (opcode - 1 if model == "xs_7500" else None)
     assert profile.decode_echo(opcode - 1, bytes.fromhex(on)[-1:]) == ({"power_on": True} if model == "xs_7500" else {})
-    # A future verified status source uses this same profile's polarity.
-    verified = replace(profile, power_status_opcode=opcode - 1)
-    assert verified.decode_echo(opcode - 1, bytes.fromhex(on)[-1:]) == {"power_on": True}
 
 
 @pytest.mark.parametrize("model,expected", [
@@ -76,7 +71,6 @@ def test_xs_excludes_unverified_functions_and_unknown_inputs(models):
     assert profile.decode_input(9) is None
     assert profile.decode_status_blob({0x0A: b"\x2e", 0x20: b"\x14", 0x4A: b"\x01"}) == {"volume_db": -54.0, "bass_db": 0.0, "muted": True}
     assert profile.decode_echo(c.OPCODE_BASS - 1, b"\x14") == {"bass_db": 0.0}
-    assert profile.initial_power_on is None
 
 
 def test_legacy_status_fields_and_malformed_values(models):
@@ -93,6 +87,7 @@ def test_legacy_status_fields_and_malformed_values(models):
     assert p.decode_echo(0x010A, b"") == {}
     assert p.decode_echo(0x0210, b"\x04\x06") == {"eq_band": (4, 6)}
     assert p.decode_echo(0x0210, b"\x05\x06") == {}
+    assert p.decode_echo(0x0210, b"\x04\xff") == {}
 
 
 @pytest.mark.parametrize("model", ["x2", "xs_7500"])

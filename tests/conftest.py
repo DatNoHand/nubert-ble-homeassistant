@@ -28,6 +28,11 @@ def transport():
 
 
 @pytest.fixture
+def protocol(transport):
+    return importlib.import_module("_nubert_transport_tests.protocol")
+
+
+@pytest.fixture
 def proxy_client(transport):
     """Use real Bleak + ESPHomeClient; mock only the proxy's network API."""
     def create(*, remote_caching=True, cccd=False, handle=12):
@@ -232,7 +237,16 @@ def ha_runtime(device_module, monkeypatch):
         return importlib.reload(module)
 
     load("model_config")
+
+    def make_device(model="xs_7500", *, connected=True, address="test"):
+        profiles = importlib.import_module("_nubert_transport_tests.models")
+        device = device_module.NubertDevice(object(), address, profiles.PROFILES[model])
+        if connected:
+            device._client = types.SimpleNamespace(is_connected=True, write_gatt_char=AsyncMock())
+        return device
+
     return types.SimpleNamespace(
         load=load, bluetooth=device_module.bluetooth, device_module=device_module,
+        make_device=make_device,
         ConfigEntryNotReady=exceptions.ConfigEntryNotReady,
     )

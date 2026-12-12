@@ -1,21 +1,14 @@
 """Packet traces stay at DEBUG, precede filtering, and cannot change unknown state."""
 import asyncio
-import importlib
 import logging
 from dataclasses import asdict
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 
-def device_for(ha_runtime):
-    models = importlib.import_module("_nubert_transport_tests.models")
-    return ha_runtime.device_module.NubertDevice(object(), "private-device-id", models.XS7500)
-
-
 def test_received_hex_and_unsupported_bulk_scalars(ha_runtime, caplog):
-    device = device_for(ha_runtime)
+    device = ha_runtime.make_device(connected=False, address="private-device-id")
     packet = bytes.fromhex("86090a012e200110fa017f")
     with caplog.at_level(logging.DEBUG, logger=ha_runtime.device_module.__name__):
         device._handle_indication(None, bytearray(packet))
@@ -33,7 +26,7 @@ def test_received_hex_and_unsupported_bulk_scalars(ha_runtime, caplog):
     "86030a012eff", "1005060606060600", "10050d06060606", "1e0102",
 ])
 def test_unknown_or_malformed_packets_cannot_update_or_notify(ha_runtime, caplog, packet):
-    device = device_for(ha_runtime)
+    device = ha_runtime.make_device(connected=False, address="private-device-id")
     before = asdict(device.state)
     listener = Mock()
     device.add_listener(listener)
@@ -45,7 +38,7 @@ def test_unknown_or_malformed_packets_cannot_update_or_notify(ha_runtime, caplog
 
 
 def test_rx_unknown_and_multibyte_bulk_payloads_are_fully_hex_logged(ha_runtime, caplog):
-    device = device_for(ha_runtime)
+    device = ha_runtime.make_device(connected=False, address="private-device-id")
     payload = bytes.fromhex("00112233445566778899aabbccddeeff")
     unknown = b"\xfe\x01" + payload
     field = bytes([0xFA, len(payload)]) + payload
@@ -62,8 +55,7 @@ def test_rx_unknown_and_multibyte_bulk_payloads_are_fully_hex_logged(ha_runtime,
 
 def test_tx_control_and_queries_are_hex_logged(ha_runtime, caplog, monkeypatch):
     async def run():
-        device = device_for(ha_runtime)
-        device._client = SimpleNamespace(is_connected=True, write_gatt_char=AsyncMock())
+        device = ha_runtime.make_device(address="private-device-id")
         monkeypatch.setattr(ha_runtime.device_module.asyncio, "sleep", AsyncMock())
         with caplog.at_level(logging.DEBUG, logger=ha_runtime.device_module.__name__):
             await device.async_write(0x0121, b"\x18")
@@ -79,8 +71,7 @@ def test_tx_control_and_queries_are_hex_logged(ha_runtime, caplog, monkeypatch):
 
 def test_invalid_tx_is_rejected_before_logging(ha_runtime, caplog):
     async def run():
-        device = device_for(ha_runtime)
-        device._client = SimpleNamespace(is_connected=True, write_gatt_char=AsyncMock())
+        device = ha_runtime.make_device(address="private-device-id")
         secret = b"test-private-passcode"
         with caplog.at_level(logging.DEBUG, logger=ha_runtime.device_module.__name__):
             for opcode in (0x01FE, 0x010B, 0x012F):
@@ -93,8 +84,7 @@ def test_invalid_tx_is_rejected_before_logging(ha_runtime, caplog):
 
 def test_packet_tracing_is_disabled_above_debug(ha_runtime, caplog):
     async def run():
-        device = device_for(ha_runtime)
-        device._client = SimpleNamespace(is_connected=True, write_gatt_char=AsyncMock())
+        device = ha_runtime.make_device(address="private-device-id")
         with caplog.at_level(logging.INFO, logger=ha_runtime.device_module.__name__):
             device._handle_indication(None, bytearray.fromhex("0a012e"))
             await device.async_write(0x0121, b"\x14")
@@ -104,7 +94,7 @@ def test_packet_tracing_is_disabled_above_debug(ha_runtime, caplog):
 
 def test_device_connection_errors_do_not_echo_sensitive_details(ha_runtime, caplog, monkeypatch):
     async def run():
-        device = device_for(ha_runtime)
+        device = ha_runtime.make_device(connected=False, address="private-device-id")
         secret = "test-private-passcode"
         ha_runtime.bluetooth.async_ble_device_from_address.return_value = object()
 

@@ -48,10 +48,7 @@ class NubertSettingSelect(SelectEntity):
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, address)})
 
     async def async_added_to_hass(self) -> None:
-        self.async_on_remove(self._device.add_listener(self._handle_update, replay=True))
-
-    def _handle_update(self) -> None:
-        self.async_write_ha_state()
+        self.async_on_remove(self._device.add_listener(self.async_write_ha_state, replay=True))
 
     @property
     def available(self) -> bool:
@@ -82,10 +79,7 @@ class NubertPresetSelect(SelectEntity):
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, address)})
 
     async def async_added_to_hass(self) -> None:
-        self.async_on_remove(self._device.add_listener(self._handle_update, replay=True))
-
-    def _handle_update(self) -> None:
-        self.async_write_ha_state()
+        self.async_on_remove(self._device.add_listener(self.async_write_ha_state, replay=True))
 
     @property
     def available(self) -> bool:
@@ -134,6 +128,10 @@ class NubertSavePresetSelect(SelectEntity):
     async def async_select_option(self, option: str) -> None:
         preset_index = int(option)
         await self._device.async_write(OPCODE_SAVE_PRESET, bytes([preset_index]))
-        if not self._device.profile.authoritative_state:
+        if self._device.profile.authoritative_state:
+            # No save acknowledgement exists. Activate once, then wait for actual
+            # preset RX to trigger the shared status refresh; never retry the save.
+            await self._device.async_write(OPCODE_PRESET, bytes([preset_index]))
+        else:
             self._current_option = option  # Preserve the legacy X-2 action display.
             self.async_write_ha_state()

@@ -1,9 +1,4 @@
-"""Constants for the Nubert X-2 BLE integration.
-
-All opcode/subcode/formula details below come from reverse-engineering documented in
-docs/concepts/nubert-ble-protocol.md in the `infrastructure` repo. That file is the
-source of truth if these ever need to be revisited.
-"""
+"""Wire constants and legacy X-2 limits; see docs/protocol.md for model differences."""
 
 DOMAIN = "nubert_ble"
 
@@ -105,10 +100,6 @@ HIGHPASS_MIN_HZ = 10
 HIGHPASS_MAX_HZ = 140
 SUB_CROSSOVER_MIN_HZ = 20
 SUB_CROSSOVER_MAX_HZ = 140
-
-# Two known physical units seen during reverse-engineering (a stereo pair); not special-cased in
-# code, just noted here for reference. Each becomes its own config entry.
-KNOWN_UNIT_NAMES = ("nubert X-2 C7C3", "nubert X-2 C72A")
 
 # Device only supports ONE BLE management connection at a time. If the official phone app is
 # connected, this integration cannot connect (and vice versa) -- this is a firmware limitation,

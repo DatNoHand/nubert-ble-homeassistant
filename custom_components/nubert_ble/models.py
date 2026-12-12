@@ -39,14 +39,8 @@ class WriteControl:
     """Model-specific accepted write values, independent of readback support."""
 
     opcode: int
-    attribute: str
     values: tuple[float | int | bool, ...]
     encode: Callable[[Any], int] = int
-    translation_key: str | None = None
-
-    @property
-    def payload_values(self) -> dict[bytes, float | int | bool]:
-        return {bytes([self.encode(value)]): value for value in self.values}
 
     def validate_value(self, value: float) -> None:
         if value not in self.values:
@@ -69,10 +63,8 @@ class ModelProfile:
     power_off_value: int
     supported_opcodes: frozenset[int]
     status_fields: tuple[StatusField, ...]
-    power_status_opcode: int | None = None
     input_echo_opcode: int | None = const.OPCODE_INPUT - 1
     status_queries: tuple[bytes, ...] = const.STATUS_QUERIES
-    initial_power_on: bool | None = None
     blocked_opcodes: frozenset[int] = frozenset()
     write_controls: tuple[WriteControl, ...] = ()
     authoritative_state: bool = False
@@ -88,6 +80,13 @@ class ModelProfile:
     def write_control(self, opcode: int) -> WriteControl | None:
         return next((control for control in self.write_controls if control.opcode == opcode), None)
 
+    @property
+    def status_attributes(self) -> frozenset[str]:
+        attributes = {field.attribute for field in self.status_fields}
+        if self.reads_eq or self.supports(const.OPCODE_EQ_BAND):
+            attributes.add("eq_bands")
+        return frozenset(attributes)
+
     def validate_write(self, opcode: int, payload: bytes) -> None:
         if not self.supports(opcode):
             raise ValueError(f"Opcode {opcode:#06x} is not supported by {self.name}")
@@ -99,7 +98,7 @@ class ModelProfile:
         if opcode == const.OPCODE_INPUT and self.decode_input(payload[0]) is None:
             raise ValueError("Unknown input value")
         if (control := self.write_control(opcode)) is not None:
-            if payload not in control.payload_values:
+            if payload[0] not in {control.encode(value) for value in control.values}:
                 raise ValueError("Payload is outside this model's supported values")
 
     def optimistic_updates(self, opcode: int, payload: bytes) -> dict[str, Any]:
@@ -152,7 +151,7 @@ class ModelProfile:
 
     def decode_echo(self, opcode: int, value: bytes) -> dict[str, Any]:
         if opcode == const.OPCODE_EQ_BAND - 1 and self.supports(const.OPCODE_EQ_BAND) and not self.reads_eq:
-            if len(value) == 2 and 0 <= value[0] < const.EQ_BAND_COUNT:
+            if len(value) == 2 and 0 <= value[0] < const.EQ_BAND_COUNT and value[1] <= const.EQ_BAND_MAX:
                 return {"eq_band": (value[0], value[1])}
         for field in self.status_fields:
             if opcode == field.opcode - 1:
@@ -164,8 +163,6 @@ class ModelProfile:
             return {}
         if self.input_echo_opcode is not None and opcode == self.input_echo_opcode:
             return {"input_index": value[0] if self.decode_input(value[0]) is not None else None}
-        if self.power_status_opcode is not None and opcode == self.power_status_opcode:
-            return {"power_on": self.decode_power(value[0])}
         return {}
 
 
@@ -183,21 +180,20 @@ _X2_FIELDS = (
 )
 _BASIC_OPCODES = frozenset({const.OPCODE_VOLUME, const.OPCODE_INPUT, const.OPCODE_POWER, const.OPCODE_MUTE})
 _XS_WRITES = (
-    WriteControl(const.OPCODE_BASS, "bass_db", tuple(v / 2 for v in range(-20, 21)), _xs_tone_byte),
-    WriteControl(const.OPCODE_MID_HIGH, "mid_high_db", tuple(v / 2 for v in range(-20, 21)), _xs_tone_byte),
-    WriteControl(const.OPCODE_BALANCE, "balance_db", tuple(v / 2 for v in range(-20, 21)), _xs_tone_byte, "balance_attenuation"),
-    WriteControl(const.OPCODE_HIGHPASS, "highpass_hz", tuple(range(10, 141))),
-    WriteControl(const.OPCODE_SUB_CROSSOVER, "sub_crossover_hz", tuple(range(20, 141))),
-    WriteControl(const.OPCODE_LOUDNESS, "loudness", (False, True)),
-    WriteControl(const.OPCODE_ANALOG_GAIN, "analog_gain", (False, True)),
-    WriteControl(const.OPCODE_PRESET, "preset", (1, 2, 3)),
-    # Save is an action; its payload does not establish a received active preset.
-    WriteControl(const.OPCODE_SAVE_PRESET, "preset", (1, 2, 3)),
-    WriteControl(const.OPCODE_WIDE_SOUND, "wide_sound", tuple(range(5))),
-    WriteControl(const.OPCODE_CHANNEL, "channel", (0, 1)),
-    WriteControl(const.OPCODE_DISPLAY_CONTENT, "display_content", (0, 1)),
-    WriteControl(const.OPCODE_DISPLAY_LIGHT, "display_light", (0, 1, 2)),
-    WriteControl(const.OPCODE_AUTO_POWER, "auto_power", (False, True)),
+    WriteControl(const.OPCODE_BASS, tuple(v / 2 for v in range(-20, 21)), _xs_tone_byte),
+    WriteControl(const.OPCODE_MID_HIGH, tuple(v / 2 for v in range(-20, 21)), _xs_tone_byte),
+    WriteControl(const.OPCODE_BALANCE, tuple(v / 2 for v in range(-20, 21)), _xs_tone_byte),
+    WriteControl(const.OPCODE_HIGHPASS, tuple(range(10, 141))),
+    WriteControl(const.OPCODE_SUB_CROSSOVER, tuple(range(20, 141))),
+    WriteControl(const.OPCODE_LOUDNESS, (False, True)),
+    WriteControl(const.OPCODE_ANALOG_GAIN, (False, True)),
+    WriteControl(const.OPCODE_PRESET, (1, 2, 3)),
+    WriteControl(const.OPCODE_SAVE_PRESET, (1, 2, 3)),
+    WriteControl(const.OPCODE_WIDE_SOUND, tuple(range(5))),
+    WriteControl(const.OPCODE_CHANNEL, (0, 1)),
+    WriteControl(const.OPCODE_DISPLAY_CONTENT, (0, 1)),
+    WriteControl(const.OPCODE_DISPLAY_LIGHT, (0, 1, 2)),
+    WriteControl(const.OPCODE_AUTO_POWER, (False, True)),
 )
 
 _XS_FIELDS = (
@@ -244,9 +240,7 @@ XS7500 = ModelProfile(
     power_off_value=1,
     supported_opcodes=_BASIC_OPCODES | frozenset(control.opcode for control in _XS_WRITES) | {const.OPCODE_EQ_BAND},
     status_fields=_XS_FIELDS,
-    power_status_opcode=const.OPCODE_POWER - 1,
     input_echo_opcode=None,
-    initial_power_on=None,
     # 2F0101 displayed "Reset all" on XS-7500. Block the entire opcode, including 00.
     blocked_opcodes=frozenset({const.OPCODE_BT_PAIRING}),
     write_controls=_XS_WRITES,
@@ -262,7 +256,7 @@ XS7500 = ModelProfile(
 )
 UNKNOWN = ModelProfile(
     id="unknown", name="Unknown", inputs=(), power_on_value=0, power_off_value=1,
-    supported_opcodes=frozenset(), status_fields=(), status_queries=(), initial_power_on=None,
+    supported_opcodes=frozenset(), status_fields=(), status_queries=(),
     input_echo_opcode=None, blocked_opcodes=frozenset({const.OPCODE_BT_PAIRING}),
 )
 PROFILES = {profile.id: profile for profile in (X2, XS7500)}

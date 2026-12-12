@@ -1,6 +1,5 @@
 """Verify model profiles are used by entities and the live device, not only codecs."""
 import asyncio
-import importlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -13,11 +12,9 @@ import pytest
 ])
 def test_media_player_commands_and_ids(ha_runtime, model, on, off, source, source_code):
     async def run():
-        profiles = importlib.import_module("_nubert_transport_tests.models")
         module = ha_runtime.load("media_player")
         address = "00:00:00:00:00:01"
-        device = ha_runtime.device_module.NubertDevice(object(), address, profiles.PROFILES[model])
-        device._client = SimpleNamespace(is_connected=True, write_gatt_char=AsyncMock())
+        device = ha_runtime.make_device(model, address=address)
         entity = module.NubertMediaPlayer(device, SimpleNamespace(data={"address": address}, title="speaker"))
         assert entity._attr_unique_id == f"{address}_media_player"
         assert entity._attr_device_info["identifiers"] == {("nubert_ble", address)}
@@ -47,13 +44,13 @@ def test_media_player_commands_and_ids(ha_runtime, model, on, off, source, sourc
         count = device._client.write_gatt_char.await_count
         await entity.async_select_source("Unsupported")
         assert device._client.write_gatt_char.await_count == count
-        device._apply_echo(0x010E, b"\x02")
+        device._handle_indication(None, bytearray.fromhex("0e0102"))
         assert entity.source == ("XLR" if model == "x2" else "Wireless")
         device.state.input_index = 2
         assert entity.source == ("XLR" if model == "x2" else "Wireless")
         device.state.input_index = 9
         assert entity.source == ("Port" if model == "x2" else None)
-        device._apply_echo(0x010E, b"\x09")
+        device._handle_indication(None, bytearray.fromhex("0e0109"))
         assert entity.source == ("Port" if model == "x2" else None)
         sound_feature = module.MediaPlayerEntityFeature.SELECT_SOUND_MODE
         assert bool(entity._attr_supported_features & sound_feature)
@@ -63,8 +60,7 @@ def test_media_player_commands_and_ids(ha_runtime, model, on, off, source, sourc
 @pytest.mark.parametrize("model", ["x2", "xs_7500"])
 def test_write_failure_does_not_change_optimistic_state(ha_runtime, model):
     async def run():
-        profiles = importlib.import_module("_nubert_transport_tests.models")
-        device = ha_runtime.device_module.NubertDevice(object(), "test", profiles.PROFILES[model])
+        device = ha_runtime.make_device(model, connected=False)
         device.async_write = AsyncMock(side_effect=ConnectionError("offline"))
         entity = ha_runtime.load("media_player").NubertMediaPlayer(
             device, SimpleNamespace(data={"address": "test"}, title="test")
@@ -86,16 +82,21 @@ def test_write_failure_does_not_change_optimistic_state(ha_runtime, model):
 @pytest.mark.parametrize("model", ["x2", "xs_7500"])
 def test_platforms_only_create_supported_entities(ha_runtime, platform, count, xs_count, model):
     async def run():
-        profiles = importlib.import_module("_nubert_transport_tests.models")
         module = ha_runtime.load(platform)
-        device = ha_runtime.device_module.NubertDevice(object(), "test", profiles.PROFILES[model])
+        device = ha_runtime.make_device(model, connected=False)
         entry = SimpleNamespace(data={"address": "test"}, entry_id="unchanged")
         hass = SimpleNamespace(data={"nubert_ble": {"unchanged": device}})
         entities = []
         await module.async_setup_entry(hass, entry, entities.extend)
         assert len(entities) == (count if model == "x2" else xs_count)
-        assert all(entity._attr_unique_id.startswith("test_") for entity in entities)
-        config_keys = {"channel", "display_content", "display_light", "auto_power", "refresh_status", "save_preset_select"}
+        expected = {
+            "number": ["bass", "mid_high", "balance", "highpass", "sub_crossover"] + [f"eq_band_{i}" for i in range(5)],
+            "switch": ["loudness", "analog_gain"] + (["auto_power"] if model == "xs_7500" else []),
+            "select": ["preset", "save_preset_select"] + (["wide_sound", "channel", "display_content", "display_light"] if model == "xs_7500" else []),
+            "button": ["refresh_status"] + (["bt_pairing_mode"] if model == "x2" else []),
+        }
+        assert {entity._attr_unique_id for entity in entities} == {f"test_{key}" for key in expected[platform]}
+        config_keys = {"balance", "analog_gain", "channel", "display_content", "display_light", "auto_power", "refresh_status", "save_preset_select"}
         for entity in entities:
             desc = getattr(entity, "entity_description", None)
             category = getattr(entity, "_attr_entity_category", getattr(desc, "entity_category", None))
@@ -107,29 +108,26 @@ def test_platforms_only_create_supported_entities(ha_runtime, platform, count, x
 @pytest.mark.parametrize("model,eq_query", [("x2", True), ("xs_7500", False)])
 def test_priming_preserves_bulk_queries_but_gates_eq(ha_runtime, monkeypatch, model, eq_query):
     async def run():
-        profiles = importlib.import_module("_nubert_transport_tests.models")
-        device = ha_runtime.device_module.NubertDevice(object(), "test", profiles.PROFILES[model])
-        device._client = SimpleNamespace(is_connected=True, write_gatt_char=AsyncMock())
+        device = ha_runtime.make_device(model)
         monkeypatch.setattr(ha_runtime.device_module.asyncio, "sleep", AsyncMock())
         await device._prime_status()
         packets = [call.args[1] for call in device._client.write_gatt_char.call_args_list]
-        assert packets[:3] == list(profiles.const.STATUS_QUERIES)
+        assert packets[:3] == list(ha_runtime.device_module.const.STATUS_QUERIES)
         assert (bytes.fromhex("400110") in packets) is eq_query
         assert packets == list(device.profile.status_queries) + ([bytes.fromhex("400110")] if eq_query else [])
     asyncio.run(run())
 
 
 def test_xs_uses_verified_dsp_and_power_reports(ha_runtime):
-    profiles = importlib.import_module("_nubert_transport_tests.models")
-    device = ha_runtime.device_module.NubertDevice(object(), "test", profiles.XS7500)
+    device = ha_runtime.make_device(connected=False)
     device._handle_indication(None, bytearray.fromhex("10050406060606"))
     assert device.state.eq_bands == [4, 6, 6, 6, 6]
     device._handle_indication(None, bytearray.fromhex("0a012e"))
     assert device.state.volume_db == -54
-    device._apply_echo(0x011E, b"\x00")
+    device._handle_indication(None, bytearray.fromhex("1e0100"))
     assert device.state.power_on is True
-    device._apply_status_blob({0x0A: b"", 0x20: b"\x1e"})
+    device._handle_indication(None, bytearray.fromhex("86050a0020011e"))
     assert device.state.bass_db == 5
     assert device.state.volume_db == -54
     with pytest.raises(ValueError, match="not supported"):
-        asyncio.run(device.async_write(profiles.const.OPCODE_BT_PAIRING, b"\x01"))
+        asyncio.run(device.async_write(ha_runtime.device_module.const.OPCODE_BT_PAIRING, b"\x01"))

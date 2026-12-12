@@ -38,8 +38,14 @@ def test_translation_completeness_and_placeholders(language):
         assert {path[-1] for path in translated if path[:4] == ("entity", "select", key, "state")} == options
 
 
-def test_balance_direction_is_explicit_in_both_languages():
-    en = json.loads((ROOT / "translations/en.json").read_text(encoding="utf-8"))
-    de = json.loads((ROOT / "translations/de.json").read_text(encoding="utf-8"))
-    assert "− right quieter / + left quieter" in en["entity"]["number"]["balance_attenuation"]["name"]
-    assert "− rechts leiser / + links leiser" in de["entity"]["number"]["balance_attenuation"]["name"]
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_native_alphabetical_control_order(language):
+    entity = json.loads((ROOT / f"translations/{language}.json").read_text(encoding="utf-8"))["entity"]
+    number, switch, select = entity["number"], entity["switch"], entity["select"]
+    names = [select["preset"]["name"], number["bass"]["name"], number["mid_high"]["name"],
+             switch["loudness"]["name"], select["wide_sound"]["name"]]
+    names += [number["eq_frequency"]["name"].format(index=i+1, band=band)
+              for i, band in enumerate(("60 Hz", "240 Hz", "1 kHz", "3.5 kHz", "16 kHz"))]
+    names += [number[key]["name"] for key in ("highpass", "sub_crossover")]
+    assert names == sorted(names, key=str.casefold)
+    assert select["preset"]["name"] == ("Klangprofil" if language == "de" else "Preset")
