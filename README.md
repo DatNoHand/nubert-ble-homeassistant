@@ -150,21 +150,22 @@ logger:
 ```
 
 `TX HEX` logs validated outgoing commands and the existing status queries. `RX HEX` logs
-public control/status packets before model filtering; `RX bulk subcode=0x.. value=..` also
-shows unsupported scalar fields. For example, an XS bass echo is visible even though it
+all received bytes before parsing and model filtering, including unknown opcodes and malformed
+packets. `RX bulk subcode=0x.. value=..` also shows unsupported and multi-byte fields in full.
+For example, an XS bass echo is visible even though it
 cannot change the unverified bass readback state. Malformed/unrecognized packets do not
 change state or notify entities.
 
-The logs do not include device addresses or credentials in these packet messages. Unclassified
-packet bodies and multi-byte bulk values are redacted: their header/subcode and length remain
-visible, but their contents could be credentials. Single-byte bulk values and known public
-control/EQ layouts are shown in HEX. This is intentionally not an unrestricted BLE sniffer.
+Packet messages do not add device addresses. Only positively identified authentication data
+should be redacted; no authentication fields have been identified in the documented protocol
+so far. Unknown opcodes, payload contents and lengths do not trigger heuristic redaction.
+Received and sent packets are shown completely in HEX, including bulk status payloads.
 All packet tracing is DEBUG-only; there is no extra polling, capability probe or authentication
 write. Share only anonymized logs; other HA/library connection logs may still contain addresses.
 
 ### XS-7500 proxy acceptance test (manual)
 
-1. Back up HA, install beta 3 and restart; keep the existing config entry. Close
+1. Back up HA, install beta 4 and restart; keep the existing config entry. Close
    X-Remote/nRF Connect so the BLE connection is free. Check that the selected model is
    XS-7500 and the media-player ID is unchanged. Check the manual override in Configure.
 2. Enable debug logging for `custom_components.nubert_ble`. On affected ESPHome connections,

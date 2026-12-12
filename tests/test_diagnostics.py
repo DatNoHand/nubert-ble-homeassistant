@@ -41,22 +41,23 @@ def test_unknown_or_malformed_packets_cannot_update_or_notify(ha_runtime, caplog
         device._handle_indication(None, bytearray.fromhex(packet))
     assert asdict(device.state) == before
     listener.assert_not_called()
-    assert "RX HEX" in caplog.text
+    assert f"RX HEX {packet}" in caplog.text
 
 
-def test_rx_sensitive_and_unclassified_payloads_are_redacted(ha_runtime, caplog):
+def test_rx_unknown_and_multibyte_bulk_payloads_are_fully_hex_logged(ha_runtime, caplog):
     device = device_for(ha_runtime)
-    secret = b"test-private-passcode"
-    unknown = b"\xfe\x01" + secret
-    field = bytes([0xFA, len(secret)]) + secret
+    payload = bytes.fromhex("00112233445566778899aabbccddeeff")
+    unknown = b"\xfe\x01" + payload
+    field = bytes([0xFA, len(payload)]) + payload
     bulk = bytes([0x86, len(field)]) + field
     with caplog.at_level(logging.DEBUG, logger=ha_runtime.device_module.__name__):
         device._handle_indication(None, bytearray(unknown))
         device._handle_indication(None, bytearray(bulk))
-    assert "fe01" in caplog.text and "subcode=0xfa" in caplog.text
-    assert "redacted" in caplog.text
-    assert secret.decode() not in caplog.text
-    assert secret.hex() not in caplog.text
+    assert f"RX HEX {unknown.hex()}" in caplog.text
+    assert f"RX HEX {bulk.hex()}" in caplog.text
+    assert f"subcode=0xfa value={payload.hex()}" in caplog.text
+    assert "redacted" not in caplog.text
+    assert all(record.levelno == logging.DEBUG for record in caplog.records)
 
 
 def test_tx_control_and_queries_are_hex_logged(ha_runtime, caplog, monkeypatch):
@@ -75,7 +76,7 @@ def test_tx_control_and_queries_are_hex_logged(ha_runtime, caplog, monkeypatch):
     asyncio.run(run())
 
 
-def test_sensitive_tx_is_rejected_before_logging(ha_runtime, caplog):
+def test_invalid_tx_is_rejected_before_logging(ha_runtime, caplog):
     async def run():
         device = device_for(ha_runtime)
         device._client = SimpleNamespace(is_connected=True, write_gatt_char=AsyncMock())

@@ -76,3 +76,11 @@ Still to verify separately:
 See the README acceptance procedure. EQ, save preset and Bluetooth pairing remain disabled.
 Do not repeat the potentially destructive pairing-opcode experiment to verify the block;
 its enforcement is tested against mocked transports.
+
+## v0.2.0-beta.4: diagnostic logging only
+
+Beta 4 removes blanket redaction of unknown RX payloads and multi-byte bulk values. All RX/TX
+packets are logged in full HEX at DEBUG level; no authentication payload layout is currently
+identified. Protocol behavior, verified capabilities and the evidence matrix above are unchanged.
+Existing automated logging tests cover the updated policy. No new hardware run or additional
+readback verification is claimed for beta 4.

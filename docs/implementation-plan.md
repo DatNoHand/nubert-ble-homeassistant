@@ -81,10 +81,20 @@ No capability probing or live command execution is part of development.
 
 `diagnostics.py` supplies DEBUG-only RX traces before model filtering and per-subcode bulk
 logs, including unsupported scalar fields. Validated TX commands/queries are traced by the
-single write boundary. Unclassified bodies and multi-byte bulk values are redacted; malformed
+single write boundary. In beta 3, unclassified bodies and multi-byte bulk values were redacted; malformed
 or unknown packets do not alter state or notify listeners. Profile readback gating is unchanged.
 The CCCD adapter remains unchanged. Model-selector and balance labels use EN/DE translations;
 tests compare all translation keys, placeholders and selector IDs.
 
 See the hardware-test evidence matrix and beta 3 README procedure. Local tests do not replace
 the pending integrated beta 3 hardware/Marketplace installation checks.
+
+## Stage 4: full DEBUG packet traces for v0.2.0-beta.4
+
+Remove the beta 3 blanket RX redaction: log every received packet in full HEX before parsing
+and filtering, and every parsed bulk value regardless of length or supported subcode. TX
+already logs complete packets at the existing write boundary. No authentication fields are
+identified in the documented protocol; do not infer them from unknown opcodes or data lengths.
+Only positively identified authentication data should be redacted. Keep DEBUG-only logging,
+write restrictions, parsing, state updates and the CCCD adapter unchanged. Adapt existing
+diagnostic tests and rerun the full suite; no additional test cases are needed.

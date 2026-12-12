@@ -105,15 +105,17 @@ bypass the block. The integration never writes unknown opcodes to discover capab
 ### DEBUG diagnostics and unknown frames
 
 The existing status queries and validated control writes are logged as `TX HEX`; incoming
-public control/status bytes are logged as `RX HEX` **before** profile filtering. Every parsed
+bytes are logged completely as `RX HEX` **before** parsing and profile filtering, including
+unknown opcodes and malformed packets. Every parsed
 bulk subcode is logged separately, including unsupported ones. A scalar example is
 `RX bulk subcode=0x20 value=18`, which does not establish a verified XS bass status decoder.
 Duplicate TLV fields retain their original order in the RX trace.
 
-Only public known control/echo layouts and scalar bulk values are printed in full. Unknown
-packet bodies and multi-byte bulk values are redacted to avoid leaking passcodes or unrelated
-private data. The opcode/subcode and byte count remain visible; no authentication operation
-is added. All trace messages use DEBUG and omit identifying device metadata. Existing external
+Unknown packet bodies and multi-byte bulk values are printed in full HEX, without blanket
+redaction. Only positively identified authentication data should be redacted; no authentication
+fields have been identified in the documented protocol, so no guessed opcode or content filters
+are applied. No authentication operation is added. All trace messages use DEBUG and omit
+identifying device metadata. Existing external
 HA/library error messages should still be anonymized before sharing.
 
 Malformed bulk lengths/TLVs and non-exact EQ layouts are rejected. Unrecognized or model-filtered
@@ -188,7 +190,7 @@ no `skip_cccd` API is assumed there either.
 
 Beta 1 now also has owner-reported physical XS-7500 volume reception and control through an
 ESPHome proxy. This does not verify the additional X-2 fields below for XS-7500.
-See README for the expanded beta 3 manual acceptance test.
+See README for the current manual acceptance test.
 
 ## Packet format
 
