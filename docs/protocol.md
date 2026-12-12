@@ -20,9 +20,60 @@ for this protocol.
 - CCCD absence makes CoreBluetooth (macOS) refuse to enable notify/indicate on this characteristic
   (`start_notify()` fails with `CBATTErrorDomain code=10`). BlueZ (Linux) enables indications on
   this characteristic without a CCCD. Bluetooth pairing does not change this behavior on either
-  stack. Any client needing live state must run on BlueZ.
+  stack. ESPHome proxies have a separate subscription fallback described below; CoreBluetooth
+  is not covered by it.
 - Every "set" write produces an indication carrying the applied value, keyed by `opcode - 1` (see
   Packet format). This gives per-command confirmation without polling.
+
+### ESPHome missing-CCCD fallback
+
+The transport adapter in `custom_components/nubert_ble/notifications.py` first calls public
+`BleakClient.start_notify`. It falls back only on the missing-CCCD `BleakError`, an actual
+`ESPHomeClient` backend, a discovered Nubert control characteristic without a CCCD, and the
+expected runtime capabilities. Handles come from service discovery on every connection.
+
+The raw `aioesphomeapi.bluetooth_gatt_start_notify(address, handle, callback, timeout)` callback
+receives `(handle, bytearray)`. The adapter translates this to the public Bleak callback's
+`(characteristic, bytearray)`. It registers the returned stop/remove pair in the backend's
+`_notify_cancels` for link-loss cleanup. Explicit teardown uses the returned stop coroutine
+directly, then removes the callback; a lost connection only removes the local callback.
+Removal is idempotent and late callbacks are ignored. Pending raw subscriptions are shielded
+from task cancellation, awaited through their 10-second API timeout and cleaned up before
+unload finishes. The device disconnects failed sessions before retrying.
+
+Private accesses are restricted to `_backend`, `_client`, `_address_as_int` and
+`_notify_cancels` in this adapter. Incompatible layouts and unrelated failures propagate to
+the connection retry loop. No `skip_cccd` option is assumed, no globals are patched, and no
+vendor-specific enabling byte or passcode is sent by the fallback.
+
+References:
+
+- [bleak-esphome issue #447](https://github.com/Bluetooth-Devices/bleak-esphome/issues/447)
+  explains why REMOTE_CACHING subscriptions are undone when CCCD lookup fails. Its proposed
+  `skip_cccd` option is not an implemented API in the versions reviewed here.
+- [awox_ble reference](https://github.com/cibkp89/awox_ble/blob/main/custom_components/awox_ble/device.py)
+  demonstrates raw registration and storing the cleanup pair. Its device-specific enabling
+  write belongs to a different protocol and is not evidence for a Nubert command.
+- [Connect.Z reference](https://github.com/jakob8st8rm4nn/home-assistant-awox-connect-z/blob/main/custom_components/awox_connect_z/client.py)
+  contains a second raw notification workaround (`_async_start_status_notify`). It selects
+  raw registration before calling the public API when the descriptor is absent. Here the
+  public API is always tried first, as required for preserving working adapters.
+- The [bleak-esphome 4.0.0 backend](https://github.com/Bluetooth-Devices/bleak-esphome/blob/v4.0.0/src/bleak_esphome/backend/client.py)
+  defines notification ownership and disconnect cleanup. The
+  [aioesphomeapi 46.25.0 client](https://github.com/esphome/aioesphomeapi/blob/v46.25.0/aioesphomeapi/client.py)
+  defines the two returned cleanup functions.
+
+API baseline: the [HA 2026.11.0 package constraints](https://github.com/home-assistant/core/blob/2026.11.0/homeassistant/package_constraints.txt)
+pin Bleak 3.0.2 and bleak-retry-connector 4.7.1; its
+[ESPHome manifest](https://github.com/home-assistant/core/blob/2026.11.0/homeassistant/components/esphome/manifest.json)
+pins bleak-esphome 4.0.0 and aioesphomeapi 46.25.0. These are pinned only in test requirements;
+the integration keeps its existing dependency declaration and lets HA supply its BLE stack.
+The full 41-test suite also passes with bleak-esphome 4.1.0 substituted for 4.0.0;
+no `skip_cccd` API is assumed there either.
+
+This verifies the adapter's API behavior, not physical XS-7500 status reception. The opcode
+and status tables below describe the existing X-4000/X-2 implementation and must not be
+treated as verified XS-7500 semantics. See README for the manual acceptance test.
 
 ## Packet format
 

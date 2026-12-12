@@ -4,15 +4,18 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 
 from bleak import BleakClient
+from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak_retry_connector import establish_connection
 
 from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant
 
 from . import const, protocol
+from .notifications import NubertNotifications
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,6 +56,7 @@ class NubertDevice:
         self.address = address
         self.state = NubertState()
         self._client: BleakClient | None = None
+        self._notifications: NubertNotifications | None = None
         self._listeners: list[Callable[[], None]] = []
         self._connection_task: asyncio.Task | None = None
         self._stopping = False
@@ -77,8 +81,9 @@ class NubertDevice:
         self._stopping = True
         if self._connection_task:
             self._connection_task.cancel()
-        if self._client and self._client.is_connected:
-            await self._client.disconnect()
+            with suppress(asyncio.CancelledError):
+                await self._connection_task
+            self._connection_task = None
 
     async def _connection_loop(self) -> None:
         backoff_idx = 0
@@ -94,7 +99,10 @@ class NubertDevice:
                 self._client = await establish_connection(
                     BleakClient, ble_device, self.address, self._disconnected_callback
                 )
-                await self._client.start_notify(const.CHAR_UUID, self._handle_indication)
+                self._notifications = NubertNotifications(self._client, self._handle_indication)
+                await self._notifications.async_start()
+                if not self._client.is_connected:
+                    raise ConnectionError("Disconnected while subscribing to Nubert status")
                 self.state.available = True
                 backoff_idx = 0
                 self._notify_listeners()
@@ -103,16 +111,38 @@ class NubertDevice:
                     await asyncio.sleep(5)
             except Exception as err:  # noqa: BLE001 -- must keep retrying regardless of cause
                 _LOGGER.debug("Nubert %s connection attempt failed: %s", self.address, err)
+            finally:
                 self.state.available = False
                 self._notify_listeners()
+                await self._cleanup_connection()
+            if not self._stopping:
                 await asyncio.sleep(const.RECONNECT_BACKOFF_SECONDS[backoff_idx])
                 backoff_idx = min(backoff_idx + 1, len(const.RECONNECT_BACKOFF_SECONDS) - 1)
 
+    async def _cleanup_connection(self) -> None:
+        notifications, self._notifications = self._notifications, None
+        client, self._client = self._client, None
+        try:
+            if notifications is not None:
+                await notifications.async_stop()
+        except Exception as err:  # noqa: BLE001 -- still release the connection
+            _LOGGER.debug("Nubert notification cleanup failed: %s", err)
+        finally:
+            if client is not None and client.is_connected:
+                try:
+                    await client.disconnect()
+                except Exception as err:  # noqa: BLE001 -- allow subsequent reconnect
+                    _LOGGER.debug("Nubert disconnect failed: %s", err)
+
     def _disconnected_callback(self, _client: BleakClient) -> None:
+        if _client is not self._client:
+            return
+        if self._notifications is not None:
+            self._notifications.disconnected()
         self.state.available = False
         self._notify_listeners()
 
-    def _handle_indication(self, _handle: int, data: bytearray) -> None:
+    def _handle_indication(self, _sender: BleakGATTCharacteristic, data: bytearray) -> None:
         payload = bytes(data)
         blob = protocol.parse_status_blob(payload)
         if blob is not None:
