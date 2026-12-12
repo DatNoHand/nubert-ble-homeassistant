@@ -4,3 +4,4 @@ bleak==3.0.2
 bleak-retry-connector==4.7.1
 bleak-esphome==4.0.0
 aioesphomeapi==46.25.0
+probatio==0.13.0

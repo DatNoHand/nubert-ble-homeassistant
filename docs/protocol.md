@@ -5,6 +5,59 @@ device advertises as `nubert X-2 <serial>` (`nubert X-2` is the internal platfor
 app and firmware, not a retail model designation). No vendor documentation or public API exists
 for this protocol.
 
+The original tables below describe X-4000/X-2. The XS-7500 differences and their evidence are
+listed separately; command confirmation must not be interpreted as confirmation of readback.
+
+## XS-7500 / X-BASE model profile
+
+The owner confirmed bidirectional volume communication through an ESPHome proxy with beta 1:
+HA volume writes work and external HDMI-CEC changes are reflected immediately. The same owner
+tested the following input, power and mute commands directly. Beta 2 implements those mappings
+in `models.py`; end-to-end beta 2 model/migration testing is still pending.
+
+Input command bytes are `[0x0F][0x01][value]`: the existing 16-bit little-endian opcode is
+`0x010F` (the command byte is `0x0F`, followed by the existing `0x01` header byte).
+
+| Value | XS-7500 input | Full command |
+|---|---|---|
+| `0x00` | AUX | `0F0100` |
+| `0x01` | Bluetooth | `0F0101` |
+| `0x02` | Wireless | `0F0102` |
+| `0x03` | Coaxial 1 | `0F0103` |
+| `0x04` | Coaxial 2 | `0F0104` |
+| `0x05` | Optical 1 | `0F0105` |
+| `0x06` | Optical 2 | `0F0106` |
+| `0x07` | USB | `0F0107` |
+| `0x08` | Port (HDMI-ARC) | `0F0108` |
+
+`0x09` is unidentified, excluded from the input list, and decoded as an unknown source.
+The X-2 profile retains its original ten-input mapping, where `0x09` is Port.
+
+| Action | XS-7500 command (owner-tested) | X-2 command (existing behavior) |
+|---|---|---|
+| On | `1F0100` | `1F0101` |
+| Off | `1F0101` | `1F0100` |
+| Mute | `4B0101` | `4B0101` |
+| Unmute | `4B0100` | `4B0100` |
+
+Power payload encoding and value decoding are profile-specific. Neither profile has a
+verified power status source, so a guessed `0x011E` echo is not used to set power state.
+Power is optimistic after successful writes; initial state is unknown on XS-7500, while
+X-2 keeps its legacy assumption of on. This does not claim that a readback opcode cannot exist.
+
+Input labels are decoded with the active profile and out-of-range values are unknown.
+The X-2 `0E01<value>` input and `4A01<value>` mute echo handlers are not enabled for XS-7500
+until those notification formats are verified. Successful HA input and mute writes update
+state optimistically. The profile's input/power value decoders define model semantics but
+do not establish notification opcodes. Beta 2 acceptance must capture external source and
+mute changes separately. No power or input bulk-status subcode is guessed.
+
+Only volume status fields are enabled for XS-7500 bulk decoding. The existing three bulk
+queries used in the successful beta 1 test are retained, but this does not verify each queried
+subcode. The dedicated EQ trigger is omitted; EQ/DSP/preset/pairing commands and entities are
+not exposed on XS-7500 without evidence. X-2 retains its original controls and readback.
+The CCCD transport adapter is unchanged. See [hardware test status](hardware-tests.md).
+
 ## Transport
 
 - Single GATT service, single characteristic, value handle `0x000c`.
@@ -71,9 +124,9 @@ the integration keeps its existing dependency declaration and lets HA supply its
 The full 41-test suite also passes with bleak-esphome 4.1.0 substituted for 4.0.0;
 no `skip_cccd` API is assumed there either.
 
-This verifies the adapter's API behavior, not physical XS-7500 status reception. The opcode
-and status tables below describe the existing X-4000/X-2 implementation and must not be
-treated as verified XS-7500 semantics. See README for the manual acceptance test.
+Beta 1 now also has owner-reported physical XS-7500 volume reception and control through an
+ESPHome proxy. This does not verify the additional X-2 fields below for XS-7500.
+See README for the expanded beta 2 manual acceptance test.
 
 ## Packet format
 
@@ -93,7 +146,7 @@ treated as verified XS-7500 semantics. See README for the manual acceptance test
 |---|---|---|
 | `0x010B` | Volume | 1 byte. `dB = value - 100` |
 | `0x010F` | Input select | 1 byte, 0-indexed: `0` AUX, `1` Bluetooth, `2` XLR, `3` AES, `4` Coax 1, `5` Coax 2, `6` Optical 1, `7` Optical 2, `8` USB, `9` Port |
-| `0x011F` | Power on/off | 1 byte, boolean |
+| `0x011F` | Power on/off (X-2) | 1 byte, `0x01` on / `0x00` off; XS-7500 has opposite polarity |
 | `0x0121` | Bass | 1 byte. `dB = (value - 20) * 0.5`, range 10-30 (-5..+5 dB) |
 | `0x0123` | Mid-High | 1 byte. `dB = (value - 20) * 0.5`, range 10-30 (-5..+5 dB) |
 | `0x0125` | Balance | 1 byte. `dB = (value - 20) * 0.5`, center 20 |
@@ -133,8 +186,9 @@ three and merging by subcode gives the full readable state.
 | `0x32` | `0x0133` | Analog gain |
 | `0x4a` | `0x014B` | Mute |
 
-Parameters with no bulk-status subcode (Input, Power, Preset) are read back only via the
-per-command echo described in Packet format.
+Input has the per-command echo described in Packet format. Power and the active preset
+have no reliably confirmed readback in the existing implementation and remain optimistic;
+do not infer their status format from the opcode pairing rule.
 
 ## 5-band EQ readback
 

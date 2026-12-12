@@ -2,17 +2,32 @@
   "config": {
     "step": {
       "bluetooth_confirm": {
-        "description": "Do you want to set up {name}?"
+        "description": "Set up {name}. Automatic uses the Bluetooth name; select a model if the name is ambiguous.",
+        "data": { "model": "Speaker model" }
       },
       "user": {
         "data": {
-          "address": "Bluetooth MAC address"
+          "address": "Bluetooth MAC address",
+          "model": "Speaker model"
         }
       }
     },
     "abort": {
       "already_configured": "Device is already configured"
+    },
+    "error": {
+      "unknown_model": "Cannot identify the Bluetooth name. Select the speaker model manually.",
+      "invalid_model": "Select a supported speaker model."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "description": "Override the model without replacing the device or its entities. Automatic retries setup until a known Bluetooth name is available.",
+        "data": { "model": "Speaker model" }
+      }
+    },
+    "error": { "invalid_model": "Select a supported speaker model." }
   },
   "entity": {
     "number": {

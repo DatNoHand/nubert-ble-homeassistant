@@ -38,7 +38,10 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     device: NubertDevice = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(NubertButton(device, entry, desc) for desc in DESCRIPTIONS)
+    async_add_entities(
+        NubertButton(device, entry, desc) for desc in DESCRIPTIONS
+        if device.profile.supports(desc.opcode)
+    )
 
 
 class NubertButton(ButtonEntity):

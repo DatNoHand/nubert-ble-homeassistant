@@ -1,4 +1,4 @@
-"""Media player entity for a Nubert X-2 speaker (power, volume, mute, source)."""
+"""Model-aware media player (power, volume, mute and source)."""
 from __future__ import annotations
 
 from homeassistant.components.media_player import (
@@ -16,7 +16,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import protocol
 from .const import (
     DOMAIN,
-    INPUT_NAMES,
     OPCODE_INPUT,
     OPCODE_MUTE,
     OPCODE_POWER,
@@ -53,18 +52,22 @@ class NubertMediaPlayer(MediaPlayerEntity):
     _attr_name = None
     _attr_device_class = MediaPlayerDeviceClass.RECEIVER
     _attr_supported_features = SUPPORTED_FEATURES
-    _attr_source_list = INPUT_NAMES
     _attr_sound_mode_list = SOUND_MODE_LIST
 
     def __init__(self, device: NubertDevice, entry: ConfigEntry) -> None:
         self._device = device
+        self._attr_source_list = list(device.profile.inputs)
+        self._attr_supported_features = SUPPORTED_FEATURES
+        if not device.profile.supports(OPCODE_PRESET):
+            self._attr_supported_features &= ~MediaPlayerEntityFeature.SELECT_SOUND_MODE
+            self._attr_sound_mode_list = None
         address = entry.data[CONF_ADDRESS]
         self._attr_unique_id = f"{address}_media_player"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, address)},
             name=entry.title,
             manufacturer="Nubert",
-            model="X-2",
+            model=device.profile.name,
         )
 
     async def async_added_to_hass(self) -> None:
@@ -79,8 +82,7 @@ class NubertMediaPlayer(MediaPlayerEntity):
 
     @property
     def state(self) -> MediaPlayerState | None:
-        # Power has no reliable live readback (see docs/concepts/nubert-ble-protocol.md) --
-        # write-optimistic only, defaulting to ON once connected (see NubertState.power_on).
+        # Power is write-optimistic; the profile controls its initial value.
         if self._device.state.power_on is False:
             return MediaPlayerState.OFF
         if self._device.state.power_on is True:
@@ -101,9 +103,7 @@ class NubertMediaPlayer(MediaPlayerEntity):
     @property
     def source(self) -> str | None:
         idx = self._device.state.input_index
-        if idx is None or not 0 <= idx < len(INPUT_NAMES):
-            return None
-        return INPUT_NAMES[idx]
+        return self._device.profile.decode_input(idx) if idx is not None else None
 
     @property
     def sound_mode(self) -> str | None:
@@ -114,12 +114,12 @@ class NubertMediaPlayer(MediaPlayerEntity):
         return str(preset) if preset is not None else None
 
     async def async_turn_on(self) -> None:
-        await self._device.async_write(OPCODE_POWER, bytes([0x01]))
+        await self._device.async_write(OPCODE_POWER, self._device.profile.encode_power(True))
         self._device.state.power_on = True
         self.async_write_ha_state()
 
     async def async_turn_off(self) -> None:
-        await self._device.async_write(OPCODE_POWER, bytes([0x00]))
+        await self._device.async_write(OPCODE_POWER, self._device.profile.encode_power(False))
         self._device.state.power_on = False
         self.async_write_ha_state()
 
@@ -129,11 +129,16 @@ class NubertMediaPlayer(MediaPlayerEntity):
 
     async def async_mute_volume(self, mute: bool) -> None:
         await self._device.async_write(OPCODE_MUTE, bytes([1 if mute else 0]))
+        self._device.state.muted = mute
+        self.async_write_ha_state()
 
     async def async_select_source(self, source: str) -> None:
-        if source not in INPUT_NAMES:
+        if source not in self._device.profile.inputs:
             return
-        await self._device.async_write(OPCODE_INPUT, bytes([INPUT_NAMES.index(source)]))
+        value = self._device.profile.encode_input(source)
+        await self._device.async_write(OPCODE_INPUT, value)
+        self._device.state.input_index = value[0]
+        self.async_write_ha_state()
 
     async def async_select_sound_mode(self, sound_mode: str) -> None:
         preset_index = int(sound_mode)

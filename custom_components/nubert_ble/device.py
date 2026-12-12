@@ -1,4 +1,4 @@
-"""Persistent BLE connection + push-state manager for one Nubert X-2 unit."""
+"""Persistent BLE connection and model-aware push state for one Nubert unit."""
 from __future__ import annotations
 
 import asyncio
@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 
 from . import const, protocol
 from .notifications import NubertNotifications
+from .models import ModelProfile, X2
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -27,9 +28,8 @@ class NubertState:
     volume_db: float | None = None
     muted: bool | None = None
     input_index: int | None = None
-    # Write-optimistic; no reliable readback exists (see protocol doc). Defaults to True on
-    # connect since the device stays BLE-reachable even after writing "power off" during testing
-    # -- an unconditional "unknown" state was worse UX than assuming on-when-reachable.
+    # No confirmed power readback. The profile supplies the initial state: legacy X-2
+    # assumes on when reachable; XS-7500 stays unknown until a successful HA power write.
     power_on: bool | None = True
     bass_db: float | None = None
     mid_high_db: float | None = None
@@ -44,17 +44,18 @@ class NubertState:
 
 
 class NubertDevice:
-    """Owns the single persistent GATT connection to one Nubert X-2 unit.
+    """Owns the single persistent GATT connection to one Nubert unit.
 
     The device only accepts one BLE management connection at a time (firmware limitation) -- if
     the official phone app connects, this loop will fail to (re)connect until it disconnects.
     Reconnection uses capped backoff rather than erroring loudly.
     """
 
-    def __init__(self, hass: HomeAssistant, address: str) -> None:
+    def __init__(self, hass: HomeAssistant, address: str, profile: ModelProfile = X2) -> None:
         self.hass = hass
         self.address = address
-        self.state = NubertState()
+        self.profile = profile
+        self.state = NubertState(power_on=profile.initial_power_on)
         self._client: BleakClient | None = None
         self._notifications: NubertNotifications | None = None
         self._listeners: list[Callable[[], None]] = []
@@ -148,7 +149,8 @@ class NubertDevice:
         if blob is not None:
             self._apply_status_blob(blob)
         elif (eq_bands := protocol.parse_eq_bands_push(payload)) is not None:
-            self.state.eq_bands = list(eq_bands)
+            if self.profile.supports(const.OPCODE_EQ_BAND):
+                self.state.eq_bands = list(eq_bands)
         else:
             echo = protocol.parse_echo(payload)
             if echo is not None:
@@ -156,12 +158,15 @@ class NubertDevice:
         self._notify_listeners()
 
     async def _prime_status(self) -> None:
-        for query in const.STATUS_QUERIES:
+        for query in self.profile.status_queries:
             if self._client is None or not self._client.is_connected:
                 return
             await self._client.write_gatt_char(const.CHAR_UUID, query, response=True)
             await asyncio.sleep(0.3)
-        if self._client is None or not self._client.is_connected:
+        if (
+            not self.profile.supports(const.OPCODE_EQ_QUERY)
+            or self._client is None or not self._client.is_connected
+        ):
             return
         await self._client.write_gatt_char(
             const.CHAR_UUID, protocol.encode_write(const.OPCODE_EQ_QUERY, const.EQ_QUERY_TRIGGER),
@@ -181,59 +186,20 @@ class NubertDevice:
         await self._prime_status()
 
     def _apply_status_blob(self, blob: dict[int, bytes]) -> None:
-        s = self.state
-        if const.STATUS_SUBCODE_VOLUME in blob:
-            s.volume_db = protocol.volume_byte_to_db(blob[const.STATUS_SUBCODE_VOLUME][0])
-        if const.STATUS_SUBCODE_BASS in blob:
-            s.bass_db = protocol.tone_byte_to_db(blob[const.STATUS_SUBCODE_BASS][0])
-        if const.STATUS_SUBCODE_MID_HIGH in blob:
-            s.mid_high_db = protocol.tone_byte_to_db(blob[const.STATUS_SUBCODE_MID_HIGH][0])
-        if const.STATUS_SUBCODE_BALANCE in blob:
-            s.balance_db = protocol.tone_byte_to_db(blob[const.STATUS_SUBCODE_BALANCE][0])
-        if const.STATUS_SUBCODE_HIGHPASS in blob:
-            s.highpass_hz = blob[const.STATUS_SUBCODE_HIGHPASS][0]
-        if const.STATUS_SUBCODE_SUB_CROSSOVER in blob:
-            s.sub_crossover_hz = blob[const.STATUS_SUBCODE_SUB_CROSSOVER][0]
-        if const.STATUS_SUBCODE_LOUDNESS in blob:
-            s.loudness = bool(blob[const.STATUS_SUBCODE_LOUDNESS][0])
-        if const.STATUS_SUBCODE_ANALOG_GAIN in blob:
-            s.analog_gain = bool(blob[const.STATUS_SUBCODE_ANALOG_GAIN][0])
-        if const.STATUS_SUBCODE_MUTE in blob:
-            s.muted = bool(blob[const.STATUS_SUBCODE_MUTE][0])
+        for attribute, value in self.profile.decode_status_blob(blob).items():
+            setattr(self.state, attribute, value)
 
     def _apply_echo(self, opcode: int, value: bytes) -> None:
-        if not value:
-            return
-        s = self.state
-        v = value[0]
-        if opcode == const.OPCODE_VOLUME - 1:
-            s.volume_db = protocol.volume_byte_to_db(v)
-        elif opcode == const.OPCODE_INPUT - 1:
-            s.input_index = v
-        elif opcode == const.OPCODE_MUTE - 1:
-            s.muted = bool(v)
-        elif opcode == const.OPCODE_BASS - 1:
-            s.bass_db = protocol.tone_byte_to_db(v)
-        elif opcode == const.OPCODE_MID_HIGH - 1:
-            s.mid_high_db = protocol.tone_byte_to_db(v)
-        elif opcode == const.OPCODE_BALANCE - 1:
-            s.balance_db = protocol.tone_byte_to_db(v)
-        elif opcode == const.OPCODE_HIGHPASS - 1:
-            s.highpass_hz = v
-        elif opcode == const.OPCODE_SUB_CROSSOVER - 1:
-            s.sub_crossover_hz = v
-        elif opcode == const.OPCODE_LOUDNESS - 1:
-            s.loudness = bool(v)
-        elif opcode == const.OPCODE_ANALOG_GAIN - 1:
-            s.analog_gain = bool(v)
-        elif opcode == const.OPCODE_EQ_BAND - 1 and len(value) >= 2:
-            band_index, band_value = value[0], value[1]
-            if 0 <= band_index < const.EQ_BAND_COUNT:
-                s.eq_bands[band_index] = band_value
-        # OPCODE_POWER and OPCODE_PRESET: no reliable echo semantics confirmed live -- left
-        # write-optimistic, set directly by the entities that write them.
+        for attribute, decoded in self.profile.decode_echo(opcode, value).items():
+            if attribute == "eq_band":
+                band_index, band_value = decoded
+                self.state.eq_bands[band_index] = band_value
+            else:
+                setattr(self.state, attribute, decoded)
 
     async def async_write(self, opcode: int, payload: bytes = b"") -> None:
+        if not self.profile.supports(opcode):
+            raise ValueError(f"Opcode {opcode:#06x} is not supported by {self.profile.name}")
         if self._client is None or not self._client.is_connected:
             raise ConnectionError(f"Nubert {self.address} is not connected")
         await self._client.write_gatt_char(

@@ -1,0 +1,59 @@
+{
+  "config": {
+    "step": {
+      "bluetooth_confirm": {
+        "description": "{name} einrichten. Die automatische Erkennung verwendet den Bluetooth-Namen. Falls keine eindeutige Zuordnung möglich ist, wähle das Modell manuell aus.",
+        "data": {
+          "model": "Lautsprechermodell"
+        }
+      },
+      "user": {
+        "data": {
+          "address": "Bluetooth-MAC-Adresse",
+          "model": "Lautsprechermodell"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Das Gerät ist bereits eingerichtet."
+    },
+    "error": {
+      "unknown_model": "Das Modell konnte anhand des Bluetooth-Namens nicht erkannt werden. Wähle das Lautsprechermodell manuell aus.",
+      "invalid_model": "Wähle ein unterstütztes Lautsprechermodell aus."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "description": "Ändere das Lautsprechermodell, ohne das Gerät oder seine Entitäten zu ersetzen. Bei automatischer Erkennung wird die Einrichtung erneut versucht, bis ein bekannter Bluetooth-Name verfügbar ist.",
+        "data": {
+          "model": "Lautsprechermodell"
+        }
+      }
+    },
+    "error": {
+      "invalid_model": "Wähle ein unterstütztes Lautsprechermodell aus."
+    }
+  },
+  "entity": {
+    "number": {
+      "bass": { "name": "Bass" },
+      "mid_high": { "name": "Mitten und Höhen" },
+      "balance": { "name": "Balance" },
+      "highpass": { "name": "Hochpassfrequenz" },
+      "sub_crossover": { "name": "Subwoofer-Trennfrequenz" },
+      "eq_band": { "name": "Equalizer-Band {band}" }
+    },
+    "switch": {
+      "loudness": { "name": "Loudness" },
+      "analog_gain": { "name": "Analoge Eingangsverstärkung" }
+    },
+    "select": {
+      "preset": { "name": "Klangprofil" },
+      "save_preset": { "name": "Klangprofil speichern" }
+    },
+    "button": {
+      "bt_pairing_mode": { "name": "Bluetooth-Kopplungsmodus" }
+    }
+  }
+}

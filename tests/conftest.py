@@ -4,6 +4,8 @@ import sys
 import types
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
+from dataclasses import dataclass
+from enum import IntFlag, StrEnum, auto
 
 import pytest
 from aioesphomeapi import APIClient, APIVersion, BluetoothProxyFeature
@@ -80,3 +82,126 @@ def device_module(transport, monkeypatch):
     monkeypatch.setitem(sys.modules, "homeassistant.components", components)
     monkeypatch.setitem(sys.modules, "homeassistant.core", core)
     return importlib.import_module("_nubert_transport_tests.device")
+
+
+@pytest.fixture
+def ha_runtime(device_module, monkeypatch):
+    """Small HA boundaries for executing our flow, setup and entity code on Windows.
+
+    Form validation uses real probatio. This is not a full HA runtime fixture.
+    """
+    core = sys.modules["homeassistant.core"]
+    core.callback = lambda function: function
+    components = sys.modules["homeassistant.components"]
+    components.bluetooth = device_module.bluetooth
+    monkeypatch.setattr(device_module.bluetooth, "async_last_service_info", Mock(return_value=None), raising=False)
+    monkeypatch.setattr(device_module.bluetooth, "async_ble_device_from_address", Mock(return_value=None))
+    bluetooth_module = types.ModuleType("homeassistant.components.bluetooth")
+    bluetooth_module.BluetoothServiceInfoBleak = types.SimpleNamespace
+    monkeypatch.setitem(sys.modules, bluetooth_module.__name__, bluetooth_module)
+
+    class Flow:
+        def __init_subclass__(cls, **kwargs):
+            pass
+
+        async def async_set_unique_id(self, unique_id, **kwargs):
+            self.unique_id = unique_id
+
+        def _abort_if_unique_id_configured(self):
+            if self.unique_id in self.hass.existing_unique_ids:
+                raise RuntimeError("already_configured")
+
+        def async_create_entry(self, **kwargs):
+            return {"type": "create_entry", **kwargs}
+
+        def async_show_form(self, **kwargs):
+            return {"type": "form", **kwargs}
+
+    class OptionsFlowWithReload(Flow):
+        automatic_reload = True
+
+    entries = types.ModuleType("homeassistant.config_entries")
+    entries.ConfigEntry = types.SimpleNamespace
+    entries.ConfigFlow = Flow
+    entries.ConfigFlowResult = dict
+    entries.OptionsFlowWithReload = OptionsFlowWithReload
+    monkeypatch.setitem(sys.modules, entries.__name__, entries)
+
+    class Platform(StrEnum):
+        MEDIA_PLAYER = "media_player"
+        NUMBER = "number"
+        SWITCH = "switch"
+        SELECT = "select"
+        BUTTON = "button"
+
+    constants = types.ModuleType("homeassistant.const")
+    constants.CONF_ADDRESS = "address"
+    constants.Platform = Platform
+    monkeypatch.setitem(sys.modules, constants.__name__, constants)
+    exceptions = types.ModuleType("homeassistant.exceptions")
+    exceptions.ConfigEntryNotReady = type("ConfigEntryNotReady", (Exception,), {})
+    monkeypatch.setitem(sys.modules, exceptions.__name__, exceptions)
+
+    class Entity:
+        def async_write_ha_state(self):
+            pass
+
+    @dataclass(frozen=True, kw_only=True)
+    class Description:
+        key: str
+        translation_key: str = ""
+        native_min_value: float = 0
+        native_max_value: float = 0
+        native_step: float = 0
+        native_unit_of_measurement: str = ""
+        mode: str = ""
+        translation_placeholders: dict | None = None
+
+    class Feature(IntFlag):
+        VOLUME_SET = auto()
+        VOLUME_STEP = auto()
+        VOLUME_MUTE = auto()
+        SELECT_SOURCE = auto()
+        SELECT_SOUND_MODE = auto()
+        TURN_ON = auto()
+        TURN_OFF = auto()
+
+    for platform, entity_name in (
+        ("media_player", "MediaPlayer"), ("number", "Number"), ("switch", "Switch"),
+        ("select", "Select"), ("button", "Button"),
+    ):
+        module = types.ModuleType(f"homeassistant.components.{platform}")
+        setattr(module, f"{entity_name}Entity", Entity)
+        setattr(module, f"{entity_name}EntityDescription", Description)
+        module.NumberMode = types.SimpleNamespace(SLIDER="slider")
+        module.MediaPlayerEntityFeature = Feature
+        module.MediaPlayerDeviceClass = types.SimpleNamespace(RECEIVER="receiver")
+        module.MediaPlayerState = types.SimpleNamespace(ON="on", OFF="off")
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+    helpers = types.ModuleType("homeassistant.helpers")
+    entity = types.ModuleType("homeassistant.helpers.entity")
+    entity.DeviceInfo = dict
+    entity_platform = types.ModuleType("homeassistant.helpers.entity_platform")
+    entity_platform.AddEntitiesCallback = object
+    for module in (helpers, entity, entity_platform):
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    def load(name):
+        fullname = f"_nubert_transport_tests.{name}"
+        if name == "integration":
+            spec = importlib.util.spec_from_file_location(
+                fullname, Path(__file__).parents[1] / "custom_components/nubert_ble/__init__.py",
+                submodule_search_locations=None,
+            )
+            module = importlib.util.module_from_spec(spec)
+            monkeypatch.setitem(sys.modules, fullname, module)
+            spec.loader.exec_module(module)
+            return module
+        module = importlib.import_module(fullname)
+        return importlib.reload(module)
+
+    load("model_config")
+    return types.SimpleNamespace(
+        load=load, bluetooth=device_module.bluetooth, device_module=device_module,
+        ConfigEntryNotReady=exceptions.ConfigEntryNotReady,
+    )

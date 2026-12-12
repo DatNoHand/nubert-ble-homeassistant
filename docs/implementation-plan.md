@@ -1,6 +1,6 @@
 # XS-7500 and ESPHome implementation plan
 
-## Repository review
+## Repository review before implementation
 
 The repository contains five entity platforms, one address-based config flow (version 1),
 one persistent `NubertDevice` per config entry, shared constants and pure protocol helpers.
@@ -38,26 +38,29 @@ status decoding or opcode queries. The raw workaround must not copy the lamp pro
 
 Validation: all 41 tests pass with the pinned HA 2026.11 BLE API baseline and with
 bleak-esphome 4.1.0 substituted for 4.0.0 (15 original protocol tests plus 26 transport and
-lifecycle cases). Python compilation and `git diff --check` pass. Full HA runtime,
-Marketplace validation and physical speaker/proxy acceptance remain pending.
+lifecycle cases). Python compilation and `git diff --check` passed. Full HA runtime and
+Marketplace validation remain pending. The owner has since reported a successful physical
+XS-7500/ESPHome beta 1 test; see [hardware-tests.md](hardware-tests.md).
 
-Gate for stage 2: real XS-7500 over ESPHome receives initial and external volume updates,
-recovers after proxy restart and releases the connection on unload. Also recheck the
-regular X-2/BlueZ path. Transport subscription success alone does not satisfy this gate.
-The acceptance procedure is in README; results must be recorded before claiming support.
+The owner confirmed connection, available entities, HA volume writes and immediate HDMI-CEC
+volume updates and authorized stage 2. Proxy restart, unload/slot release and physical X-2
+regression checks were not included in that report and remain acceptance work. This is
+stronger evidence than subscription success alone, without implying those other checks passed.
 
-## Stage 2: deferred until the real-device gate passes
+## Stage 2: implemented for v0.2.0-beta.2
 
-| Files | Planned work | Risks / required tests |
+| Files | Implementation | Risks / required tests |
 |---|---|---|
-| New model profile module; `const.py`, `media_player.py`, `device.py`, `protocol.py` | Preserve X-2 defaults; separate XS-7500 input mapping, power payloads and status decoding | User-reported XS-7500 inputs 0..8 differ from X-2, power polarity is reversed. Keep input 9 unsupported. Verify status echoes/bulk fields independently. |
-| `config_flow.py`, `manifest.json`, `strings.json`, `translations/en.json` | Recognize `nubert X-BASE`; allow explicit model selection/override | Name/service matching may be ambiguous. Preserve address unique IDs, domain and existing v1 entries; test discovery, duplicates and migration/default behavior. |
-| Entity platforms and tests | Route model-dependent behavior through profiles; retain X-4000/X-2 functionality | Wrong power or source writes can be valid but harmful to use. Test exact confirmed payloads for each profile and unknown status values. |
-| README, protocol docs, metadata/checks | Separate original X-2 evidence, user-tested XS-7500 commands and newly captured status evidence; validate HA/Marketplace packaging | Do not call unexplored opcodes verified. Keep `hacs.json` and MIT license; verify full HA 2026.11+ runtime and packaging separately. |
+| `models.py`, `model_config.py`, `media_player.py`, `device.py` | Immutable profiles preserve X-2 controls and separate XS-7500 source/power semantics, supported opcodes and status fields | Input 9 excluded for XS. Input/power value decoders do not invent status sources. XS input/mute echo opcodes stay disabled until verified; volume transport is physically confirmed. |
+| `__init__.py`, `config_flow.py`, `manifest.json`, translation JSON | Name-based discovery, explicit override, v1-to-v2 migration; latest advertised name precedes title; unknown entries stay automatic and retry | Domain, address/entry/entity identity retained. Duplicate, override, offline and migration paths have tests with HA boundaries stubbed. OptionsFlowWithReload handles option changes. |
+| Entity platforms and tests | Gate unsupported functions using profile capabilities and reject unsupported writes; keep all X-2 platforms | XS exposes basic media controls only. Old extra XS registry entities are not deleted and may remain unavailable. Test actual outgoing packets, profile-aware readback and failed-write state handling. |
+| README, protocol/hardware docs, metadata | Separate evidence from beta 1 and pending beta 2 acceptance; version `0.2.0-beta.2`, label Nubert BLE, HA minimum 2026.11.0 | Current HA options/forms APIs use OptionsFlowWithReload and Probatio. Pin the real validator in tests. Preserve `hacs.json` and MIT license. Full HA/Marketplace and beta 2 hardware acceptance remain pending. |
 
 User-reported XS-7500 evidence is the input payload sequence AUX, Bluetooth, Wireless,
 Coaxial 1/2, Optical 1/2, USB, Port (HDMI-ARC) for `0F01` values `00` through `08`;
 `1F0100` on / `1F0101` off; `4B0101` mute / `4B0100` unmute. This plan records that
 report, not additional hardware verification. `0F0109` remains unidentified and excluded.
-Immediate X-Remote HDMI-CEC volume updates motivate checking unsolicited status reception,
-but do not establish its wire format. No new or speculative opcode is required in stage 1.
+The successful beta 1 report establishes external HDMI-CEC volume reception through the
+integration, but supplies no new raw input/mute/power status frames. Stage 2 therefore keeps
+power optimistic, exposes no unverified XS DSP controls, retains the proven bulk queries and
+omits the dedicated EQ trigger for XS. `notifications.py` is unchanged.
