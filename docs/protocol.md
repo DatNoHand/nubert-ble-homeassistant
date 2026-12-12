@@ -41,31 +41,19 @@ The X-2 profile retains its original ten-input mapping, where `0x09` is Port.
 | Mute | `4B0101` | `4B0101` |
 | Unmute | `4B0100` | `4B0100` |
 
-Power payload encoding and value decoding are profile-specific. Neither profile has a
-verified power status source, so a guessed `0x011E` echo is not used to set power state.
-Power is optimistic after successful writes; initial state is unknown on XS-7500, while
-X-2 keeps its legacy assumption of on. This does not claim that a readback opcode cannot exist.
-
-Input labels are decoded with the active profile and out-of-range values are unknown.
-The X-2 `0E01<value>` input and `4A01<value>` mute echo handlers are not enabled for XS-7500
-until those notification formats are verified. Successful HA input and mute writes update
-state optimistically. The profile's input/power value decoders define model semantics but
-do not establish notification opcodes. Further analysis must capture external source and
-mute changes separately. No power or input bulk-status subcode is guessed.
-
-Only volume status fields are enabled for XS-7500 bulk decoding. The existing three bulk
-queries used in the successful beta 1 test are retained, but this does not verify each queried
-subcode. The dedicated EQ trigger is omitted; EQ and save-preset commands remain disabled,
-and pairing is explicitly blocked. Beta 3 enables only the additional writes documented below.
-X-2 retains its original controls and readback.
+Beta 5 adds the owner-confirmed RX mappings below. XS power `1E0100` means on and
+`1E0101` means off; input `0E01vv` and mute `4A01vv` use the XS mapping and boolean values.
+Individual notifications and bulk subcodes share the same model decoder. Unsupported or
+invalid values do not change state. X-2 command polarity and codecs remain independent.
+No power or EQ default is fabricated on either model; XS state is derived solely from RX.
 The CCCD transport adapter is unchanged. See [hardware test status](hardware-tests.md).
 
 ### XS-7500 DSP writes verified for beta 3
 
-These are owner-tested individual values, not evidence for every value within a range.
-The UI step and transport payload whitelist allow exactly these values. The existing tone
+These are historical owner-tested individual values. Beta 3 restricted writes to exactly
+these values; beta 5 uses the subsequently supplied full ranges below. The existing tone
 encoder `(value - 20) * 0.5` matches the observations; integer-Hz and boolean encoders also
-match. No new readback subcodes or echoes are enabled by these write tests.
+match. Write evidence remains separate from the later confirmed RX evidence.
 
 | Control | Verified command bytes | Observed result |
 |---|---|---|
@@ -80,14 +68,82 @@ match. No new readback subcodes or echoes are enabled by these write tests.
 
 Balance's signed value encodes **which channel is attenuated**: negative is right quieter,
 positive is left quieter according to the observed display. It must not be relabeled as
-negative pan-left or pan-right without clarifying attenuation. The raw direction is preserved.
+negative pan-left or pan-right without clarifying attenuation. Equivalently, negative shifts
+left (right attenuated), positive shifts right (left attenuated). The raw direction is preserved.
 The specialized entity translation changes its label but not its `balance` unique-ID suffix.
 
-Successful writes update the XS DSP state optimistically. Incoming X-2-style DSP echoes and
-bulk values are traced but ignored for XS until readback is measured. A preset recall clears
-previous optimistic DSP state, since the preset may change it and no decoder is verified.
+Beta 5 no longer makes optimistic XS state changes after writes: device notifications win.
 `490100` showed no recognizable action and is not offered or accepted by the XS writer.
-5-band EQ, its query trigger, and saving presets remain unverified and disabled.
+Saving presets and Bluetooth pairing remain excluded on XS-7500.
+
+### Beta 5: confirmed RX and separate TX evidence
+
+The owner supplied all RX mappings and the ranges below as practically confirmed. TX entries
+marked **inferred** are derived from the protocol pattern and are **not hardware-verified**.
+Per the owner's beta 5 instruction, their regular control entities are enabled by default;
+they are written only after explicit user/control actions, never at connection or during refresh.
+
+| Function | TX format | RX tag/subcode | Values / TX evidence |
+|---|---|---|---|
+| Power | `1F01vv` | `1E` | `00` on, `01` off; write verified |
+| Volume | `0B01vv` | `0A` | raw = dB + 100, −100..0 dB; write verified |
+| Mute | `4B01vv` | `4A` | `00` off, `01` on; write verified |
+| Input | `0F01vv` | `0E` | `00`..`08`, mapping above; write verified |
+| Bass | `2101vv` | `20` | raw `00`..`28`; individual writes above verified |
+| Mid-High | `2301vv` | `22` | raw `00`..`28`; individual writes above verified |
+| Balance | `2501vv` | `24` | raw `00`..`28`; individual writes above verified |
+| Loudness | **`2B02vv`** | `2A` | `00` off, `01` on; write verified; retain `02` TX header |
+| Wide Sound | `7501vv` | `74` | `00`..`04`; **inferred TX** |
+| Equalizer | `1105b1b2b3b4b5` | `10` | raw `00`..`0C` per band; **inferred TX** |
+| System highpass | `2701vv` | `26` | 10..140 Hz, 1 Hz steps; individual writes above verified |
+| Subwoofer crossover | `2901vv` | `28` | 20..140 Hz, 1 Hz steps; individual writes above verified |
+| Analog gain | `3301vv` | `32` | `00` 0 dB, `01` +6 dB; write verified |
+| Channel | `3701vv` | `36` | `00` stereo, `01` mono; **inferred TX** |
+| Recall preset | `4901vv` | `48` | `01`..`03`; write verified; RX `00` = custom/no active preset |
+| Display content | `4301vv` | `42` | `00` volume, `01` logo; **inferred TX** |
+| Display light | `4501vv` | `44` | `00` normal, `01` auto dim, `02` auto off; **inferred TX** |
+| Auto power | `1B01vv` | `1A` | `00` off, `01` on; **inferred TX** |
+
+Command bytes, tags and raw values are hexadecimal; frequency ranges are decimal Hz. The
+20 Hz subwoofer lower bound was confirmed at the device, not in the received HEX capture.
+The owner-supplied full ranges are accepted; the historic individual write captures do not
+independently prove every possible value in those ranges.
+
+Tone/balance encode `round(dB * 2 + 20)`, decode `(raw - 20) / 2`, range −10..+10 dB in
+0.5 dB steps. Frequency values are direct unsigned integers. Loudness and Wide Sound are
+independent; a combined notification updates both without conflating them.
+
+EQ RX is `10 05 B1 B2 B3 B4 B5`, in order 60 Hz, 240 Hz, 1 kHz, 3.5 kHz, 16 kHz.
+Each raw band decodes as `raw - 6` dB (−6..+6, whole dB), with neutral `10050606060606`.
+All five raw values are stored together. A band action builds `11 05` plus all five current
+values, changing only that band. If any band is unknown, no write is sent. The legacy X-2
+indexed `1102<index><value>` write and its different EQ formula remain unchanged.
+
+### Initial and preset status synchronization
+
+After notification subscription, start/reload/reconnect run the original three bulk queries
+and the additional XS query **`860410364248`** (EQ, Channel, Display content, Preset).
+The added query follows the existing read format; its actual device response still needs a
+hardware run. Wide Sound `74`, Display light `44` and Auto power `1A` are in the original
+queries. The legacy X-2 `400110` EQ trigger is not used on XS-7500.
+
+Bulk RX is `86 <length> <tag> <value-length> <value> ...`. An entirely zero suffix is
+padding, including an odd number of zero bytes. The exact owner capture
+`860c740100000000000000000000` decodes Wide Sound as zero. Nonzero malformed tails or
+incorrect outer lengths remain rejected; unknown tags cannot mutate state. EQ's five-byte
+value uses the same decoder whether standalone or nested in bulk.
+
+Connection setup starts with an unknown snapshot, subscribes before querying, and never
+writes saved or assumed HA settings back. Late entity listeners receive the retained snapshot;
+subsequent updates notify every registered entity. No reply means unknown, not zero or flat.
+
+Confirmed `480101`..`480103` (or corresponding bulk values) indicate a loaded preset. Since
+recall does not individually announce changed DSP parameters, it invalidates stale settings
+and requests the same read sequence. The event is independent of which HA entity or physical
+remote initiated it. Concurrent requests and duplicate confirmations are coalesced. A new
+standalone recall during an in-flight read schedules a trailing pass; preset fields in query
+responses do not recursively request more reads. `480100` records custom/no active preset,
+does not offer recall slot zero and does not trigger a recall refresh. Unknown `E40100` is ignored.
 
 ### Potentially destructive opcode: `0x012F`
 
@@ -108,7 +164,7 @@ The existing status queries and validated control writes are logged as `TX HEX`;
 bytes are logged completely as `RX HEX` **before** parsing and profile filtering, including
 unknown opcodes and malformed packets. Every parsed
 bulk subcode is logged separately, including unsupported ones. A scalar example is
-`RX bulk subcode=0x20 value=18`, which does not establish a verified XS bass status decoder.
+`RX bulk subcode=0x20 value=18`, which also decodes as +2 dB bass on XS-7500.
 Duplicate TLV fields retain their original order in the RX trace.
 
 Unknown packet bodies and multi-byte bulk values are printed in full HEX, without blanket

@@ -148,6 +148,9 @@ def ha_runtime(device_module, monkeypatch):
     monkeypatch.setitem(sys.modules, exceptions.__name__, exceptions)
 
     class Entity:
+        def async_on_remove(self, callback):
+            self._remove_callbacks = getattr(self, "_remove_callbacks", []) + [callback]
+
         def async_write_ha_state(self):
             pass
 

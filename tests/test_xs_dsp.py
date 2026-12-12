@@ -1,4 +1,4 @@
-"""Owner-verified XS-7500 writes, finite values and destructive-command regressions."""
+"""Owner-verified XS-7500 writes, device readback and destructive-command regressions."""
 import asyncio
 import importlib
 from dataclasses import replace
@@ -21,6 +21,8 @@ def make_device(ha_runtime, model="xs_7500"):
     ("balance", -2, "250110"), ("balance", 0, "250114"), ("balance", 2, "250118"),
     ("highpass", 40, "270128"), ("highpass", 60, "27013c"), ("highpass", 80, "270150"),
     ("sub_crossover", 60, "29013c"), ("sub_crossover", 80, "290150"), ("sub_crossover", 100, "290164"),
+    ("bass", -10, "210100"), ("mid_high", 10, "230128"), ("balance", -0.5, "250113"),
+    ("highpass", 10, "27010a"), ("sub_crossover", 20, "290114"),
 ])
 def test_number_entity_sends_verified_packets(ha_runtime, key, value, hex_command):
     async def run():
@@ -32,18 +34,20 @@ def test_number_entity_sends_verified_packets(ha_runtime, key, value, hex_comman
         assert entity.native_value is None  # No fabricated initial DSP state.
         await entity.async_set_native_value(value)
         assert device._client.write_gatt_char.call_args.args[1].hex() == hex_command
-        assert entity.native_value == value  # Write-optimistic, not readback.
+        assert entity.native_value is None  # A write alone never fabricates device state.
+        device._handle_indication(None, bytearray([(description.opcode - 1) & 0xFF, 1, bytes.fromhex(hex_command)[-1]]))
+        assert entity.native_value == value
         if key == "balance":
             assert entity.entity_description.translation_key == "balance_attenuation"
     asyncio.run(run())
 
 
 @pytest.mark.parametrize("key,minimum,maximum,step,bad", [
-    ("bass", -2, 2, 2, -1), ("mid_high", -2, 2, 2, 1),
-    ("balance", -2, 2, 2, -2.01), ("highpass", 40, 80, 20, 50),
-    ("sub_crossover", 60, 100, 20, 90),
+    ("bass", -10, 10, 0.5, -1.1), ("mid_high", -10, 10, 0.5, 1.1),
+    ("balance", -10, 10, 0.5, -2.01), ("highpass", 10, 140, 1, 50.1),
+    ("sub_crossover", 20, 140, 1, 90.1),
 ])
-def test_only_tested_number_values_are_offered_and_accepted(ha_runtime, key, minimum, maximum, step, bad):
+def test_verified_number_ranges_are_offered_and_validated(ha_runtime, key, minimum, maximum, step, bad):
     async def run():
         device = make_device(ha_runtime)
         module = ha_runtime.load("number")
@@ -63,6 +67,7 @@ def test_only_tested_number_values_are_offered_and_accepted(ha_runtime, key, min
 @pytest.mark.parametrize("key,on,hex_command", [
     ("loudness", False, "2b0200"), ("loudness", True, "2b0201"),
     ("analog_gain", False, "330100"), ("analog_gain", True, "330101"),
+    ("auto_power", False, "1b0100"), ("auto_power", True, "1b0101"),
 ])
 def test_switch_writes(ha_runtime, key, on, hex_command):
     async def run():
@@ -74,6 +79,8 @@ def test_switch_writes(ha_runtime, key, on, hex_command):
         assert entity.is_on is None
         await (entity.async_turn_on() if on else entity.async_turn_off())
         assert device._client.write_gatt_char.call_args.args[1].hex() == hex_command
+        assert entity.is_on is None
+        device._handle_indication(None, bytearray([{"loudness":0x2A, "analog_gain":0x32, "auto_power":0x1A}[key], 1, int(on)]))
         assert entity.is_on is on
     asyncio.run(run())
 
@@ -84,7 +91,7 @@ def test_recall_slots_and_invalidation(ha_runtime, slot, platform):
     async def run():
         device = make_device(ha_runtime)
         module = ha_runtime.load(platform)
-        device.async_refresh_status = AsyncMock()
+        device._prime_status = AsyncMock()
         device.state.bass_db, device.state.loudness = 2.0, True
         entry = SimpleNamespace(data={"address": "test"}, title="test")
         if platform == "select":
@@ -96,13 +103,17 @@ def test_recall_slots_and_invalidation(ha_runtime, slot, platform):
             assert entity._attr_sound_mode_list == ["1", "2", "3"]
             await entity.async_select_sound_mode(str(slot))
         assert device._client.write_gatt_char.call_args.args[1] == bytes([0x49, 1, slot])
+        assert device.state.preset is None
+        assert device.state.bass_db == 2.0  # No assumed recall until device confirmation.
+        device._handle_indication(None, bytearray([0x48, 1, slot]))
         assert device.state.preset == slot
         assert device.state.bass_db is None and device.state.loudness is None
-        device.async_refresh_status.assert_awaited_once()
+        await device.async_refresh_status(delay=0)
+        device._prime_status.assert_awaited_once()
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("packet", ["210112", "270132", "29015a", "2b0202", "330102", "490100", "490104"])
+@pytest.mark.parametrize("packet", ["210129", "270109", "290113", "2b0202", "330102", "490100", "490104"])
 def test_raw_untested_values_are_rejected(ha_runtime, packet):
     async def run():
         device = make_device(ha_runtime)
@@ -172,7 +183,7 @@ def test_legacy_pairing_button_keeps_its_packet(ha_runtime):
     asyncio.run(run())
 
 
-def test_dsp_writes_do_not_enable_dsp_readback(ha_runtime):
+def test_dsp_readback_overrides_requested_value(ha_runtime):
     async def run():
         device = make_device(ha_runtime)
         await device.async_write(0x0121, b"\x18")
@@ -180,8 +191,8 @@ def test_dsp_writes_do_not_enable_dsp_readback(ha_runtime):
         device.add_listener(listener)
         device._handle_indication(None, bytearray.fromhex("200110"))
         device._handle_indication(None, bytearray.fromhex("8603200110"))
-        assert device.state.bass_db == 2.0  # Last HA write, not the unverified report.
-        listener.assert_not_called()
+        assert device.state.bass_db == -2.0
+        listener.assert_called_once()  # Identical bulk repeats need no second state write.
     asyncio.run(run())
 
 
@@ -222,4 +233,69 @@ def test_legacy_eq_query_and_save_remain_available(ha_runtime, packet):
         data = bytes.fromhex(packet)
         await device.async_write(int.from_bytes(data[:2], "little"), data[2:])
         assert device._client.write_gatt_char.call_args.args[1] == data
+    asyncio.run(run())
+
+
+def test_inferred_setting_commands_are_default_enabled_and_wait_for_rx(ha_runtime):
+    async def run():
+        device = make_device(ha_runtime)
+        module = ha_runtime.load("select")
+        entry = SimpleNamespace(data={"address":"test"})
+        commands = {"wide_sound":"750104", "channel":"370101", "display_content":"430101", "display_light":"450102"}
+        for control in device.profile.select_controls:
+            entity = module.NubertSettingSelect(device, entry, control)
+            assert entity.current_option is None
+            assert not hasattr(entity, "_attr_entity_registry_enabled_default")
+            await entity.async_select_option(control.options[-1])
+            assert device._client.write_gatt_char.call_args.args[1].hex() == commands[control.attribute]
+            assert entity.current_option is None
+            # Device reports a different value: RX must win over the requested option.
+            device._handle_indication(None, bytearray([(control.opcode - 1) & 0xFF, 1, 0]))
+            assert entity.current_option == control.options[0]
+            before = device._client.write_gatt_char.await_count
+            with pytest.raises(ValueError):
+                await entity.async_select_option("unsupported")
+            assert device._client.write_gatt_char.await_count == before
+    asyncio.run(run())
+
+
+def test_full_eq_requires_known_bands_and_preserves_four_current_values(ha_runtime):
+    async def run():
+        device = make_device(ha_runtime)
+        module = ha_runtime.load("number")
+        entry = SimpleNamespace(data={"address":"test"})
+        entities = [module.NubertNumber(device, entry, desc) for desc in module.DESCRIPTIONS if desc.band_index is not None]
+        for entity in entities:
+            desc = entity.entity_description
+            assert (desc.native_min_value, desc.native_max_value, desc.native_step) == (-6, 6, 1)
+            assert entity.native_value is None
+            with pytest.raises(ValueError, match="complete current EQ"):
+                await entity.async_set_native_value(0)
+        device.state.eq_bands = [6, 6, None, 6, 6]
+        for send in (device.async_write(0x0511, b"\x06" * 5), device._write_packet(bytes.fromhex("11050606060606"))):
+            with pytest.raises(ValueError, match="complete current EQ"):
+                await send
+        device._client.write_gatt_char.assert_not_awaited()
+        device._handle_indication(None, bytearray.fromhex("1005000306090c"))
+        raw = list(device.state.eq_bands)
+        for index, entity in enumerate(entities):
+            assert entity.native_value == raw[index] - 6
+            target = 6 - index
+            await entity.async_set_native_value(target)
+            expected = raw.copy()
+            expected[index] = target + 6
+            packet = device._client.write_gatt_char.call_args.args[1]
+            assert packet == bytes([0x11, 5, *expected])
+            assert device.state.eq_bands == raw  # No optimistic update.
+            device._handle_indication(None, bytearray([0x10, 5, *expected]))
+            raw = expected
+            assert entity.native_value == target
+        before = device._client.write_gatt_char.await_count
+        for value in (-7, 7, 0.5, float("nan")):
+            with pytest.raises(ValueError):
+                await entities[0].async_set_native_value(value)
+        for payload in (b"\x06" * 4, b"\x06" * 6, bytes([13, 6, 6, 6, 6])):
+            with pytest.raises(ValueError):
+                await device.async_write(0x0511, payload)
+        assert device._client.write_gatt_char.await_count == before
     asyncio.run(run())

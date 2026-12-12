@@ -49,12 +49,17 @@
       "eq_band": { "name": "Equalizer-Band {band}" }
     },
     "switch": {
-      "loudness": { "name": "Loudness" },
-      "analog_gain": { "name": "Analoge Eingangsverstärkung" }
+      "loudness": {"name": "Loudness"},
+      "analog_gain": {"name": "Analoge Eingangsverstärkung"},
+      "auto_power": {"name": "Einschaltautomatik"}
     },
     "select": {
-      "preset": { "name": "Klangprofil" },
-      "save_preset": { "name": "Klangprofil speichern" }
+      "preset": {"name": "Klangprofil"},
+      "save_preset": {"name": "Klangprofil speichern"},
+      "wide_sound": {"name": "Wide Sound"},
+      "channel": {"name": "Kanal", "state": {"stereo": "Stereo", "mono": "Mono"}},
+      "display_content": {"name": "Displayinhalt", "state": {"volume": "Lautstärke", "logo": "Logo"}},
+      "display_light": {"name": "Displaybeleuchtung", "state": {"normal": "Normal", "auto_dim": "Automatisch dimmen", "auto_off": "Automatisch ausschalten"}}
     },
     "button": {
       "bt_pairing_mode": { "name": "Bluetooth-Kopplungsmodus" }

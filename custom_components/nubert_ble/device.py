@@ -23,14 +23,12 @@ _LOGGER = logging.getLogger(__name__)
 
 @dataclass
 class NubertState:
-    """Live/optimistic state mirror for one Nubert unit."""
+    """Received device state; XS-7500 never substitutes assumed values."""
 
     volume_db: float | None = None
     muted: bool | None = None
     input_index: int | None = None
-    # No confirmed power readback. The profile supplies the initial state: legacy X-2
-    # assumes on when reachable; XS-7500 stays unknown until a successful HA power write.
-    power_on: bool | None = True
+    power_on: bool | None = None
     bass_db: float | None = None
     mid_high_db: float | None = None
     balance_db: float | None = None
@@ -38,8 +36,13 @@ class NubertState:
     sub_crossover_hz: int | None = None
     loudness: bool | None = None
     analog_gain: bool | None = None
-    preset: int | None = None  # write-optimistic only, no confirmed readback subcode
-    eq_bands: list[int] = field(default_factory=lambda: [const.EQ_BAND_FLAT] * const.EQ_BAND_COUNT)
+    preset: int | None = None  # 0 = custom/no active preset on XS-7500
+    eq_bands: list[int | None] = field(default_factory=lambda: [None] * const.EQ_BAND_COUNT)
+    wide_sound: int | None = None
+    channel: int | None = None
+    display_content: int | None = None
+    display_light: int | None = None
+    auto_power: bool | None = None
     available: bool = False
 
 
@@ -60,10 +63,18 @@ class NubertDevice:
         self._notifications: NubertNotifications | None = None
         self._listeners: list[Callable[[], None]] = []
         self._connection_task: asyncio.Task | None = None
+        self._refresh_task: asyncio.Task | None = None
+        self._refresh_querying = False
+        self._refresh_again = False
+        self._refresh_recall_slots: set[int] = set()
+        self._eq_write_lock = asyncio.Lock()
         self._stopping = False
 
-    def add_listener(self, callback: Callable[[], None]) -> Callable[[], None]:
+    def add_listener(self, callback: Callable[[], None], *, replay: bool = False) -> Callable[[], None]:
         self._listeners.append(callback)
+        # Replay the current snapshot, including notifications received during setup.
+        if replay:
+            callback()
 
         def remove() -> None:
             self._listeners.remove(callback)
@@ -102,6 +113,7 @@ class NubertDevice:
                 self._client = await establish_connection(
                     BleakClient, ble_device, self.address, self._disconnected_callback
                 )
+                self.state = NubertState(power_on=self.profile.initial_power_on)
                 self._notifications = NubertNotifications(self._client, self._handle_indication)
                 await self._notifications.async_start()
                 if not self._client.is_connected:
@@ -109,7 +121,7 @@ class NubertDevice:
                 self.state.available = True
                 backoff_idx = 0
                 self._notify_listeners()
-                await self._prime_status()
+                await self.async_refresh_status(delay=0)
                 while self._client.is_connected and not self._stopping:
                     await asyncio.sleep(5)
             except Exception as err:  # noqa: BLE001 -- must keep retrying regardless of cause
@@ -123,6 +135,14 @@ class NubertDevice:
                 backoff_idx = min(backoff_idx + 1, len(const.RECONNECT_BACKOFF_SECONDS) - 1)
 
     async def _cleanup_connection(self) -> None:
+        task, self._refresh_task = self._refresh_task, None
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await task
+        self._refresh_querying = False
+        self._refresh_again = False
+        self._refresh_recall_slots.clear()
         notifications, self._notifications = self._notifications, None
         client, self._client = self._client, None
         try:
@@ -153,9 +173,7 @@ class NubertDevice:
         if blob is not None:
             changed = self._apply_status_blob(blob)
         elif (eq_bands := protocol.parse_eq_bands_push(payload)) is not None:
-            if self.profile.supports(const.OPCODE_EQ_BAND):
-                self.state.eq_bands = list(eq_bands)
-                changed = True
+            changed = self._apply_updates(self.profile.decode_status_value(0x10, eq_bands))
         else:
             echo = protocol.parse_echo(payload)
             if echo is not None:
@@ -177,40 +195,85 @@ class NubertDevice:
         await self._write_packet(protocol.encode_write(const.OPCODE_EQ_QUERY, const.EQ_QUERY_TRIGGER))
         await asyncio.sleep(0.3)
 
-    async def async_refresh_status(self) -> None:
-        """Re-run the full status refresh (bulk queries + EQ-band push).
+    def _request_refresh(self, delay: float = 0.3) -> asyncio.Task:
+        """Coalesce startup, manual and confirmed preset refreshes into one read pass."""
+        if self._refresh_task is None or self._refresh_task.done():
+            self._refresh_recall_slots.clear()
+            self._refresh_again = False
+            self._refresh_task = asyncio.create_task(self._run_refresh(delay))
+            self._refresh_task.add_done_callback(self._refresh_done)
+        return self._refresh_task
 
-        Needed after a preset switch: the device changes several DSP parameters together, but
-        only echoes parameters written directly by us -- it never proactively announces what a
-        preset switch changed. Call this after writing OPCODE_PRESET so the number/switch
-        entities catch up.
-        """
-        await asyncio.sleep(0.3)  # let the device settle into the new preset before polling
-        await self._prime_status()
+    @staticmethod
+    def _refresh_done(task: asyncio.Task) -> None:
+        if not task.cancelled() and (error := task.exception()) is not None:
+            _LOGGER.debug("Nubert status refresh failed (%s)", type(error).__name__)
 
-    def _apply_status_blob(self, blob: dict[int, bytes]) -> bool:
-        updates = self.profile.decode_status_blob(blob)
+    async def _run_refresh(self, delay: float) -> None:
+        if delay:
+            await asyncio.sleep(delay)
+        self._refresh_querying = True
+        try:
+            while True:
+                self._refresh_again = False
+                await self._prime_status()
+                if not self._refresh_again:
+                    break
+                await asyncio.sleep(0.3)
+        finally:
+            self._refresh_querying = False
+
+    async def async_refresh_status(self, *, delay: float = 0.3) -> None:
+        """Read the device without writing any cached HA settings back to it."""
+        await asyncio.shield(self._request_refresh(delay))
+
+    def _apply_updates(self, updates: dict, *, preset_event: bool = False) -> bool:
+        invalidated = False
+        if "preset" in updates and updates["preset"] in (1, 2, 3):
+            # A recall changes multiple parameters without individual notifications.
+            # Duplicate notifications / replies during this read pass must not loop.
+            if self._client is not None and self._client.is_connected and not self._stopping:
+                idle = self._refresh_task is None or self._refresh_task.done()
+                new_event = preset_event and updates["preset"] not in self._refresh_recall_slots
+                if idle or new_event:
+                    for field in self.profile.status_fields:
+                        if field.attribute not in {"volume_db", "power_on", "muted", "input_index", "preset"}:
+                            setattr(self.state, field.attribute, None)
+                    self.state.eq_bands = [None] * const.EQ_BAND_COUNT
+                    invalidated = True
+                    if idle:
+                        self._request_refresh()
+                    elif self._refresh_querying:
+                        # A recall during an initial/in-flight read can invalidate fields
+                        # already queried. Do one trailing pass, not one per duplicate echo.
+                        self._refresh_again = True
+                    self._refresh_recall_slots.add(updates["preset"])
+        changed = False
         for attribute, value in updates.items():
-            setattr(self.state, attribute, value)
-        return bool(updates)
-
-    def _apply_echo(self, opcode: int, value: bytes) -> bool:
-        updates = self.profile.decode_echo(opcode, value)
-        for attribute, decoded in updates.items():
             if attribute == "eq_band":
-                band_index, band_value = decoded
+                band_index, band_value = value
+                changed |= self.state.eq_bands[band_index] != band_value
                 self.state.eq_bands[band_index] = band_value
             else:
-                setattr(self.state, attribute, decoded)
-        return bool(updates)
+                changed |= getattr(self.state, attribute) != value
+                setattr(self.state, attribute, value)
+        return changed or invalidated
+
+    def _apply_status_blob(self, blob: dict[int, bytes]) -> bool:
+        return self._apply_updates(self.profile.decode_status_blob(blob))
+
+    def _apply_echo(self, opcode: int, value: bytes) -> bool:
+        return self._apply_updates(self.profile.decode_echo(opcode, value), preset_event=opcode == 0x0148)
 
     async def _write_packet(self, packet: bytes) -> None:
         if self.profile.id not in PROFILES:
             raise ValueError("Resolve the speaker model before sending BLE packets")
         # This is the single transport write boundary, including status priming. Do
         # not let a future caller bypass the model's destructive-command block.
-        if packet not in const.STATUS_QUERIES:
+        if packet not in self.profile.status_queries:
             self.profile.validate_write(int.from_bytes(packet[:2], "little"), packet[2:])
+            if packet[:2] == const.OPCODE_EQ_FULL.to_bytes(2, "little") and any(value is None for value in self.state.eq_bands):
+                raise ValueError("Wait for the complete current EQ state before writing")
         if self._client is None or not self._client.is_connected:
             raise ConnectionError("Nubert is not connected")
         _LOGGER.debug("TX HEX %s", packet.hex())
@@ -223,3 +286,16 @@ class NubertDevice:
             for attribute, value in updates.items():
                 setattr(self.state, attribute, value)
             self._notify_listeners()
+        if opcode == const.OPCODE_PRESET and not self.profile.authoritative_state:
+            await self.async_refresh_status()
+
+    async def async_set_eq_band(self, band: int, raw: int) -> None:
+        """Preserve all other current bands when writing the XS-7500 full EQ frame."""
+        async with self._eq_write_lock:
+            if not 0 <= band < const.EQ_BAND_COUNT or not 0 <= raw <= 12:
+                raise ValueError("Invalid EQ band or value")
+            values = list(self.state.eq_bands)
+            if any(value is None for value in values):
+                raise ValueError("Wait for the complete current EQ state before writing")
+            values[band] = raw
+            await self.async_write(const.OPCODE_EQ_FULL, bytes(values))

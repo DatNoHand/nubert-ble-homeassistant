@@ -1,4 +1,4 @@
-"""Pure encode/decode helpers for the Nubert X-2 BLE protocol. No BLE I/O here -- keeps this
+"""Pure encode/decode helpers for Nubert BLE protocols. No BLE I/O here -- keeps this
 fully unit-testable without hardware. See docs/concepts/nubert-ble-protocol.md (infrastructure
 repo) for how these were derived.
 """
@@ -26,6 +26,10 @@ def parse_status_blob(payload: bytes) -> dict[int, bytes] | None:
     result: dict[int, bytes] = {}
     i = 0
     while i < len(data):
+        # XS-7500 pads some replies with zero bytes, including an odd tail.
+        # Only an entirely zero suffix is padding; never skip malformed TLVs.
+        if not any(data[i:]):
+            break
         if i + 2 > len(data):
             return None
         subcode = data[i]
@@ -41,8 +45,8 @@ def parse_status_blob(payload: bytes) -> dict[int, bytes] | None:
 def parse_eq_bands_push(payload: bytes) -> bytes | None:
     """Parse the dedicated 5-band EQ push: [0x10][0x05][band0..band4].
 
-    Sent unprompted after any EQ_BAND write, and also after writing OPCODE_EQ_QUERY -- this is
-    NOT part of the bulk 0x86 status-blob mechanism (that never carries EQ bands at all). Returns
+    X-2 sends this after an EQ_BAND write or OPCODE_EQ_QUERY. XS-7500 sends all five bands
+    on each EQ change; its model decoder also accepts these values in bulk. Returns
     the 5 raw band bytes, or None if payload doesn't match this shape.
     """
     if (

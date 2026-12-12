@@ -98,3 +98,24 @@ identified in the documented protocol; do not infer them from unknown opcodes or
 Only positively identified authentication data should be redacted. Keep DEBUG-only logging,
 write restrictions, parsing, state updates and the CCCD adapter unchanged. Adapt existing
 diagnostic tests and rerun the full suite; no additional test cases are needed.
+
+## Stage 5: model-aware authoritative synchronization for v0.2.0-beta.5
+
+- `models.py` / `const.py`: confirmed XS RX fields, full owner-supplied ranges, separate
+  model EQ formats, explicit action-only setting writes, and the extended read query.
+- `protocol.py` / `diagnostics.py`: tolerate all-zero bulk padding without skipping corrupt
+  nonzero data; retain full DEBUG HEX traces and unchanged unknown-packet handling.
+- `device.py`: reset snapshots before subscription, one shared decode/update/notify path,
+  listener replay, coalesced lifecycle/recall reads, cancellation on cleanup and no XS optimism.
+- Entity platforms: preserve IDs, full-range numbers, five EQ numbers, default-enabled new
+  setting selects/Auto power, and no direct state assignments that can override RX.
+- EN/DE translations, README, protocol evidence and hardware-test record: update together.
+- Tests: adapt prior assumptions and cover representative boundaries, all RX fields in both
+  forms, early/late entity updates, reload/reconnect, recall races, EQ preservation and guards.
+
+The owner's follow-up explicitly enables all inferred TX controls in beta 5 without an
+experimental toggle. Their hardware verification status is recorded only in the protocol
+reference. No control command is sent automatically to probe or initialize capabilities.
+Main risks are extended-query responses, inferred control formats and runtime HA behavior;
+the real-device acceptance run remains separate from local tests. No CCCD changes, merge to
+main or HA deployment are part of this stage.

@@ -42,9 +42,12 @@ class NubertNumberDescription(NumberEntityDescription):
     band_index: int | None = None
 
 
-def _eq_band_get(index: int) -> Callable[[NubertDevice], float]:
-    def _get(d: NubertDevice) -> float:
-        return protocol.eq_band_byte_to_db(d.state.eq_bands[index])
+def _eq_band_get(index: int) -> Callable[[NubertDevice], float | None]:
+    def _get(d: NubertDevice) -> float | None:
+        value = d.state.eq_bands[index]
+        if value is None:
+            return None
+        return value - 6 if d.profile.reads_eq else protocol.eq_band_byte_to_db(value)
 
     return _get
 
@@ -140,22 +143,31 @@ async def async_setup_entry(
     device: NubertDevice = hass.data[DOMAIN][entry.entry_id]
     async_add_entities(
         NubertNumber(device, entry, desc) for desc in DESCRIPTIONS
-        if device.profile.supports(desc.opcode)
+        if device.profile.supports(device.profile.eq_write_opcode if desc.band_index is not None else desc.opcode)
     )
 
 
 class NubertNumber(NumberEntity):
     _attr_has_entity_name = True
+    _attr_should_poll = False
     entity_description: NubertNumberDescription
 
     def __init__(
         self, device: NubertDevice, entry: ConfigEntry, description: NubertNumberDescription
     ) -> None:
+        if description.band_index is not None and device.profile.reads_eq:
+            description = replace(
+                description, opcode=device.profile.eq_write_opcode,
+                native_min_value=-6, native_max_value=6, native_step=1,
+                to_byte=lambda db: round(db + 6),
+                translation_placeholders={"band": ("60 Hz", "240 Hz", "1 kHz", "3.5 kHz", "16 kHz")[description.band_index]},
+            )
         if (control := device.profile.write_control(description.opcode)) is not None:
             description = replace(
                 description, native_min_value=min(control.values), native_max_value=max(control.values),
                 native_step=control.values[1] - control.values[0],
                 translation_key=control.translation_key or description.translation_key,
+                to_byte=control.encode,
             )
         self.entity_description = description
         self._device = device
@@ -164,7 +176,7 @@ class NubertNumber(NumberEntity):
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, address)})
 
     async def async_added_to_hass(self) -> None:
-        self.async_on_remove(self._device.add_listener(self._handle_update))
+        self.async_on_remove(self._device.add_listener(self._handle_update, replay=True))
 
     def _handle_update(self) -> None:
         self.async_write_ha_state()
@@ -179,6 +191,11 @@ class NubertNumber(NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         desc = self.entity_description
+        if desc.band_index is not None and self._device.profile.reads_eq:
+            if not -6 <= value <= 6 or value != round(value):
+                raise ValueError("EQ requires whole dB values from -6 to +6")
+            await self._device.async_set_eq_band(desc.band_index, desc.to_byte(value))
+            return
         if (control := self._device.profile.write_control(desc.opcode)) is not None:
             control.validate_value(value)
         byte_value = desc.to_byte(value)

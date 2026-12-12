@@ -84,3 +84,33 @@ packets are logged in full HEX at DEBUG level; no authentication payload layout 
 identified. Protocol behavior, verified capabilities and the evidence matrix above are unchanged.
 Existing automated logging tests cover the updated policy. No new hardware run or additional
 readback verification is claimed for beta 4.
+
+## v0.2.0-beta.5: supplied protocol evidence and synchronization
+
+The owner supplied practically confirmed XS-7500 RX mappings for power, volume, mute,
+input, all tone controls, Loudness, Wide Sound, EQ, highpass/crossover, Analog gain, Channel,
+Preset, Display content/light and Auto power. Tone/balance ranges are −10..+10 dB in
+0.5 dB steps, EQ −6..+6 dB in whole dB, highpass 10..140 Hz and crossover 20..140 Hz.
+The crossover lower bound was observed on the device, not in a received HEX capture.
+Confirmed RX is readback evidence; command and range evidence is separated in the
+[beta 5 protocol table](protocol.md#beta-5-confirmed-rx-and-separate-tx-evidence).
+
+Local tests exercise the common standalone/bulk decoder, zero padding, unknown/invalid
+frames, device-authoritative state, complete EQ writes, default-enabled controls, early
+notifications, listener replay/removal, real Bleak/ESPHome subscription boundaries, start,
+reload, reconnect, cancellation and coalesced recall refreshes. The CCCD adapter is unchanged.
+No physical commands, deployment or full HA runtime were used in development.
+
+Still to test on the real device through HA:
+
+- Initial synchronization of all entities after startup/reload/reconnect with changed settings;
+  confirm the additional `860410364248` response and raw EQ/Channel/Display/Preset fields.
+- All new controls and RX confirmation, full ranges, correct balance direction, independent
+  Loudness/Wide Sound, and preservation of four EQ bands when changing the fifth.
+- Recall through both HA controls and the physical remote, followed by actual DSP readback;
+  custom preset zero, duplicate confirmations and no query feedback loop.
+- Proxy restart, unload/slot release and physical X-2 regressions. Confirm no writes restore
+  old HA values on any connection; missing fields must remain unknown.
+
+Existing unique IDs and config entries are retained. The README contains the acceptance steps.
+Preset Save, XS pairing and reset remain excluded; do not repeat reset-opcode experiments.

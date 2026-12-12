@@ -20,8 +20,8 @@ def test_power_wire_semantics(models, model, on, off):
     assert profile.decode_power(bytes.fromhex(on)[-1]) is True
     assert profile.decode_power(bytes.fromhex(off)[-1]) is False
     assert profile.decode_power(2) is None
-    assert profile.power_status_opcode is None
-    assert profile.decode_echo(opcode - 1, bytes.fromhex(on)[-1:]) == {}
+    assert profile.power_status_opcode == (opcode - 1 if model == "xs_7500" else None)
+    assert profile.decode_echo(opcode - 1, bytes.fromhex(on)[-1:]) == ({"power_on": True} if model == "xs_7500" else {})
     # A future verified status source uses this same profile's polarity.
     verified = replace(profile, power_status_opcode=opcode - 1)
     assert verified.decode_echo(opcode - 1, bytes.fromhex(on)[-1:]) == {"power_on": True}
@@ -38,7 +38,7 @@ def test_input_wire_semantics(models, model, expected):
         assert profile.encode_input(name) == bytes([code])
         assert models.protocol.encode_write(models.const.OPCODE_INPUT, profile.encode_input(name)) == bytes([0x0F, 0x01, code])
         assert profile.decode_input(code) == name
-        assert profile.decode_echo(0x010E, bytes([code])) == ({"input_index": code} if model == "x2" else {})
+        assert profile.decode_echo(0x010E, bytes([code])) == {"input_index": code}
     assert profile.decode_input(-1) is None
     assert profile.decode_input(len(expected)) is None
     assert profile.decode_echo(0x010E, bytes([len(expected)])) == ({"input_index": None} if model == "x2" else {})
@@ -70,10 +70,12 @@ def test_xs_excludes_unverified_functions_and_unknown_inputs(models):
         c.OPCODE_VOLUME, c.OPCODE_INPUT, c.OPCODE_POWER, c.OPCODE_MUTE,
         c.OPCODE_BASS, c.OPCODE_MID_HIGH, c.OPCODE_BALANCE, c.OPCODE_LOUDNESS,
         c.OPCODE_HIGHPASS, c.OPCODE_SUB_CROSSOVER, c.OPCODE_ANALOG_GAIN, c.OPCODE_PRESET,
+        c.OPCODE_EQ_FULL, c.OPCODE_WIDE_SOUND, c.OPCODE_CHANNEL, c.OPCODE_DISPLAY_CONTENT,
+        c.OPCODE_DISPLAY_LIGHT, c.OPCODE_AUTO_POWER,
     })
     assert profile.decode_input(9) is None
-    assert profile.decode_status_blob({0x0A: b"\x2e", 0x20: b"\x14", 0x4A: b"\x01"}) == {"volume_db": -54.0}
-    assert profile.decode_echo(c.OPCODE_BASS - 1, b"\x14") == {}
+    assert profile.decode_status_blob({0x0A: b"\x2e", 0x20: b"\x14", 0x4A: b"\x01"}) == {"volume_db": -54.0, "bass_db": 0.0, "muted": True}
+    assert profile.decode_echo(c.OPCODE_BASS - 1, b"\x14") == {"bass_db": 0.0}
     assert profile.initial_power_on is None
 
 
@@ -96,6 +98,6 @@ def test_legacy_status_fields_and_malformed_values(models):
 @pytest.mark.parametrize("model", ["x2", "xs_7500"])
 def test_mute_echo_and_unknown_values(models, model):
     p = models.PROFILES[model]
-    assert p.decode_echo(0x014A, b"\x01") == ({"muted": True} if model == "x2" else {})
-    assert p.decode_echo(0x014A, b"\x00") == ({"muted": False} if model == "x2" else {})
+    assert p.decode_echo(0x014A, b"\x01") == {"muted": True}
+    assert p.decode_echo(0x014A, b"\x00") == {"muted": False}
     assert p.decode_echo(0x014A, b"\x02") == {}

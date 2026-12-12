@@ -10,6 +10,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, OPCODE_PRESET, OPCODE_SAVE_PRESET, PRESET_COUNT
 from .device import NubertDevice
+from .models import SelectControl
 
 PRESET_OPTIONS = [str(i) for i in range(1, PRESET_COUNT + 1)]
 
@@ -23,21 +24,24 @@ async def async_setup_entry(
             (NubertPresetSelect, OPCODE_PRESET), (NubertSavePresetSelect, OPCODE_SAVE_PRESET)
         ) if device.profile.supports(opcode)
     )
+    async_add_entities(NubertSettingSelect(device, entry, control) for control in device.profile.select_controls)
 
 
-class NubertPresetSelect(SelectEntity):
+class NubertSettingSelect(SelectEntity):
     _attr_has_entity_name = True
-    _attr_translation_key = "preset"
-    _attr_options = PRESET_OPTIONS
+    _attr_should_poll = False
 
-    def __init__(self, device: NubertDevice, entry: ConfigEntry) -> None:
+    def __init__(self, device: NubertDevice, entry: ConfigEntry, control: SelectControl) -> None:
         self._device = device
+        self._control = control
+        self._attr_translation_key = control.attribute
+        self._attr_options = list(control.options)
         address = entry.data[CONF_ADDRESS]
-        self._attr_unique_id = f"{address}_preset"
+        self._attr_unique_id = f"{address}_{control.attribute}"
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, address)})
 
     async def async_added_to_hass(self) -> None:
-        self.async_on_remove(self._device.add_listener(self._handle_update))
+        self.async_on_remove(self._device.add_listener(self._handle_update, replay=True))
 
     def _handle_update(self) -> None:
         self.async_write_ha_state()
@@ -48,19 +52,43 @@ class NubertPresetSelect(SelectEntity):
 
     @property
     def current_option(self) -> str | None:
-        # No confirmed live readback for preset (see docs/concepts/nubert-ble-protocol.md) --
-        # write-optimistic only.
+        value = getattr(self._device.state, self._control.attribute)
+        return self._control.options[value] if value is not None else None
+
+    async def async_select_option(self, option: str) -> None:
+        await self._device.async_write(self._control.opcode, bytes([self._control.options.index(option)]))
+
+
+class NubertPresetSelect(SelectEntity):
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "preset"
+    _attr_options = PRESET_OPTIONS
+
+    def __init__(self, device: NubertDevice, entry: ConfigEntry) -> None:
+        self._device = device
+        address = entry.data[CONF_ADDRESS]
+        self._attr_unique_id = f"{address}_preset"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, address)})
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._device.add_listener(self._handle_update, replay=True))
+
+    def _handle_update(self) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def available(self) -> bool:
+        return self._device.state.available
+
+    @property
+    def current_option(self) -> str | None:
         preset = self._device.state.preset
-        return str(preset) if preset is not None else None
+        return str(preset) if preset else None
 
     async def async_select_option(self, option: str) -> None:
         preset_index = int(option)
         await self._device.async_write(OPCODE_PRESET, bytes([preset_index]))
-        self._device.state.preset = preset_index
-        self.async_write_ha_state()
-        # Preset switches change several DSP parameters together but the device never announces
-        # what changed -- re-poll so bass/mid-high/highpass/EQ etc. catch up.
-        await self._device.async_refresh_status()
 
 
 class NubertSavePresetSelect(SelectEntity):

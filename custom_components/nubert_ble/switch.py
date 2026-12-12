@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, OPCODE_ANALOG_GAIN, OPCODE_LOUDNESS
+from .const import DOMAIN, OPCODE_ANALOG_GAIN, OPCODE_LOUDNESS, OPCODE_AUTO_POWER
 from .device import NubertDevice
 
 
@@ -23,6 +23,10 @@ class NubertSwitchDescription(SwitchEntityDescription):
 
 
 DESCRIPTIONS: tuple[NubertSwitchDescription, ...] = (
+    NubertSwitchDescription(
+        key="auto_power", translation_key="auto_power", opcode=OPCODE_AUTO_POWER,
+        get_value=lambda d: d.state.auto_power,
+    ),
     NubertSwitchDescription(
         key="loudness",
         translation_key="loudness",
@@ -50,6 +54,7 @@ async def async_setup_entry(
 
 class NubertSwitch(SwitchEntity):
     _attr_has_entity_name = True
+    _attr_should_poll = False
     entity_description: NubertSwitchDescription
 
     def __init__(
@@ -62,7 +67,7 @@ class NubertSwitch(SwitchEntity):
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, address)})
 
     async def async_added_to_hass(self) -> None:
-        self.async_on_remove(self._device.add_listener(self._handle_update))
+        self.async_on_remove(self._device.add_listener(self._handle_update, replay=True))
 
     def _handle_update(self) -> None:
         self.async_write_ha_state()

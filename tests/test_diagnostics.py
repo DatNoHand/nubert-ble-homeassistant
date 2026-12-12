@@ -23,14 +23,14 @@ def test_received_hex_and_unsupported_bulk_scalars(ha_runtime, caplog):
     assert "subcode=0x20 value=10" in caplog.text
     assert "subcode=0xfa value=7f" in caplog.text
     assert device.state.volume_db == -54
-    assert device.state.bass_db is None  # The trace precedes model filtering.
+    assert device.state.bass_db == -2.0
     assert "private-device-id" not in caplog.text
     assert all(record.levelno == logging.DEBUG for record in caplog.records)
 
 
 @pytest.mark.parametrize("packet", [
-    "200118", "fa017f", "", "ff", "86030a01", "86040a012e00",
-    "86030a012eff", "1005060606060600", "10050406060606", "1e0100",
+    "200129", "fa017f", "", "ff", "86030a01", "86040a012e01",
+    "86030a012eff", "1005060606060600", "10050d06060606", "1e0102",
 ])
 def test_unknown_or_malformed_packets_cannot_update_or_notify(ha_runtime, caplog, packet):
     device = device_for(ha_runtime)
@@ -72,6 +72,7 @@ def test_tx_control_and_queries_are_hex_logged(ha_runtime, caplog, monkeypatch):
         for packet in device.profile.status_queries:
             assert f"TX HEX {packet.hex()}" in caplog.text
         assert "TX HEX 400110" not in caplog.text
+        assert "TX HEX 860410364248" in caplog.text
         assert "private-device-id" not in caplog.text
     asyncio.run(run())
 

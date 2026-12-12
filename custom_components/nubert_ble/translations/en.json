@@ -43,12 +43,17 @@
       "eq_band": { "name": "EQ band {band}" }
     },
     "switch": {
-      "loudness": { "name": "Loudness" },
-      "analog_gain": { "name": "Analog gain" }
+      "loudness": {"name": "Loudness"},
+      "analog_gain": {"name": "Analog gain"},
+      "auto_power": {"name": "Auto power"}
     },
     "select": {
-      "preset": { "name": "Preset" },
-      "save_preset": { "name": "Save to preset" }
+      "preset": {"name": "Preset"},
+      "save_preset": {"name": "Save to preset"},
+      "wide_sound": {"name": "Wide Sound"},
+      "channel": {"name": "Channel", "state": {"stereo": "Stereo", "mono": "Mono"}},
+      "display_content": {"name": "Display content", "state": {"volume": "Volume", "logo": "Logo"}},
+      "display_light": {"name": "Display light", "state": {"normal": "Normal", "auto_dim": "Auto dim", "auto_off": "Auto off"}}
     },
     "button": {
       "bt_pairing_mode": { "name": "Bluetooth pairing mode" }

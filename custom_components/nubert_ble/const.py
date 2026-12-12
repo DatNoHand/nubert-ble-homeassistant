@@ -36,8 +36,17 @@ OPCODE_MUTE = 0x014B
 OPCODE_EQ_BAND = 0x0211
 OPCODE_LOUDNESS = 0x022B
 
-# Dedicated "give me the live 5-band EQ state" trigger -- NOT part of the bulk 0x86 status-query
-# mechanism (confirmed: subcode 0x10 never appears in any bulk-query response, even right after a
+# XS-7500 TX inferred from confirmed RX; hardware verification pending.
+OPCODE_EQ_FULL = 0x0511
+OPCODE_WIDE_SOUND = 0x0175
+OPCODE_CHANNEL = 0x0137
+OPCODE_DISPLAY_CONTENT = 0x0143
+OPCODE_DISPLAY_LIGHT = 0x0145
+OPCODE_AUTO_POWER = 0x011B
+XS_STATUS_QUERY = bytes.fromhex("860410364248")
+
+# X-2-only "give me the live 5-band EQ state" trigger -- NOT part of its bulk 0x86 status-query
+# mechanism (on X-2, subcode 0x10 never appears in any bulk-query response, even right after a
 # preset switch). Writing this opcode with payload 0x10 makes the device push an unsolicited
 # indication shaped [0x10][0x05][band0..band4] -- the official app sends this when its EQ screen
 # opens. Discovered 2026-09-26 from nubert_app_4.log record [431]/[436] and confirmed live.
@@ -55,8 +64,7 @@ STATUS_SUBCODE_LOUDNESS = 0x2A
 STATUS_SUBCODE_ANALOG_GAIN = 0x32
 STATUS_SUBCODE_MUTE = 0x4A
 
-# Not a bulk-query subcode -- the tuple-shaped tag on the dedicated EQ-band push (see
-# OPCODE_EQ_QUERY above).
+# Dedicated EQ push tag; also decoded in XS-7500 bulk responses. X-2 uses OPCODE_EQ_QUERY.
 STATUS_SUBCODE_EQ_BANDS = 0x10
 
 # 0-indexed input list (order confirmed by user)

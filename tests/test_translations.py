@@ -30,6 +30,11 @@ def test_translation_completeness_and_placeholders(language):
         placeholders = {field for _, field, _, _ in formatter.parse(value) if field}
         assert placeholders == {field for _, field, _, _ in formatter.parse(translated[key]) if field}
     assert {key[-1] for key in translated if key[:3] == ("selector", "model", "options")} == {"auto", "x2", "xs_7500"}
+    for key, options in {
+        "channel": {"stereo", "mono"}, "display_content": {"volume", "logo"},
+        "display_light": {"normal", "auto_dim", "auto_off"},
+    }.items():
+        assert {path[-1] for path in translated if path[:4] == ("entity", "select", key, "state")} == options
 
 
 def test_balance_direction_is_explicit_in_both_languages():
