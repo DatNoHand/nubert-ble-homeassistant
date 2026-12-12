@@ -27,6 +27,25 @@ class StatusField:
 
 
 @dataclass(frozen=True)
+class WriteControl:
+    """Finite owner-tested write values; this is deliberately not a readback decoder."""
+
+    opcode: int
+    attribute: str
+    values: tuple[float | int | bool, ...]
+    encode: Callable[[Any], int] = int
+    translation_key: str | None = None
+
+    @property
+    def payload_values(self) -> dict[bytes, float | int | bool]:
+        return {bytes([self.encode(value)]): value for value in self.values}
+
+    def validate_value(self, value: float) -> None:
+        if value not in self.values:
+            raise ValueError("Value has not been verified for this model")
+
+
+@dataclass(frozen=True)
 class ModelProfile:
     id: str
     name: str
@@ -40,9 +59,39 @@ class ModelProfile:
     input_echo_opcode: int | None = const.OPCODE_INPUT - 1
     status_queries: tuple[bytes, ...] = const.STATUS_QUERIES
     initial_power_on: bool | None = True
+    blocked_opcodes: frozenset[int] = frozenset()
+    write_controls: tuple[WriteControl, ...] = ()
 
     def supports(self, opcode: int) -> bool:
-        return opcode in self.supported_opcodes
+        return (
+            self.id in (MODEL_X2, MODEL_XS7500)
+            and opcode in self.supported_opcodes and opcode not in self.blocked_opcodes
+        )
+
+    def write_control(self, opcode: int) -> WriteControl | None:
+        return next((control for control in self.write_controls if control.opcode == opcode), None)
+
+    def validate_write(self, opcode: int, payload: bytes) -> None:
+        if not self.supports(opcode):
+            raise ValueError(f"Opcode {opcode:#06x} is not supported by {self.name}")
+        expected_length = 2 if opcode == const.OPCODE_EQ_BAND else 1
+        if len(payload) != expected_length:
+            raise ValueError("Invalid control payload length")
+        if opcode == const.OPCODE_INPUT and self.decode_input(payload[0]) is None:
+            raise ValueError("Unknown input value")
+        if (control := self.write_control(opcode)) is not None:
+            if payload not in control.payload_values:
+                raise ValueError("Payload has not been verified for this model")
+
+    def optimistic_updates(self, opcode: int, payload: bytes) -> dict[str, Any]:
+        if (control := self.write_control(opcode)) is None:
+            return {}
+        result = {control.attribute: control.payload_values[payload]}
+        if opcode == const.OPCODE_PRESET:
+            # Recall can invalidate every previously written DSP value. No readback is
+            # verified on XS-7500, so do not present those stale values as live state.
+            result.update({c.attribute: None for c in self.write_controls if c.opcode != opcode})
+        return result
 
     def encode_input(self, source: str) -> bytes:
         return bytes([self.inputs.index(source)])
@@ -98,6 +147,16 @@ _X2_FIELDS = (
     StatusField(const.OPCODE_ANALOG_GAIN, const.STATUS_SUBCODE_ANALOG_GAIN, "analog_gain", _boolean),
 )
 _BASIC_OPCODES = frozenset({const.OPCODE_VOLUME, const.OPCODE_INPUT, const.OPCODE_POWER, const.OPCODE_MUTE})
+_XS_WRITES = (
+    WriteControl(const.OPCODE_BASS, "bass_db", (-2.0, 0.0, 2.0), protocol.db_to_tone_byte),
+    WriteControl(const.OPCODE_MID_HIGH, "mid_high_db", (-2.0, 0.0, 2.0), protocol.db_to_tone_byte),
+    WriteControl(const.OPCODE_BALANCE, "balance_db", (-2.0, 0.0, 2.0), protocol.db_to_tone_byte, "balance_attenuation"),
+    WriteControl(const.OPCODE_HIGHPASS, "highpass_hz", (40, 60, 80)),
+    WriteControl(const.OPCODE_SUB_CROSSOVER, "sub_crossover_hz", (60, 80, 100)),
+    WriteControl(const.OPCODE_LOUDNESS, "loudness", (False, True)),
+    WriteControl(const.OPCODE_ANALOG_GAIN, "analog_gain", (False, True)),
+    WriteControl(const.OPCODE_PRESET, "preset", (1, 2, 3)),
+)
 
 X2 = ModelProfile(
     id=MODEL_X2,
@@ -122,13 +181,21 @@ XS7500 = ModelProfile(
     ),
     power_on_value=0,
     power_off_value=1,
-    supported_opcodes=_BASIC_OPCODES,
+    supported_opcodes=_BASIC_OPCODES | frozenset(control.opcode for control in _XS_WRITES),
     status_fields=(_VOLUME,),
     input_echo_opcode=None,
     initial_power_on=None,
+    # 2F0101 displayed "Reset all" on XS-7500. Block the entire opcode, including 00.
+    blocked_opcodes=frozenset({const.OPCODE_BT_PAIRING}),
+    write_controls=_XS_WRITES,
+)
+UNKNOWN = ModelProfile(
+    id="unknown", name="Unknown", inputs=(), power_on_value=0, power_off_value=1,
+    supported_opcodes=frozenset(), status_fields=(), status_queries=(), initial_power_on=None,
+    input_echo_opcode=None, blocked_opcodes=frozenset({const.OPCODE_BT_PAIRING}),
 )
 PROFILES = {profile.id: profile for profile in (X2, XS7500)}
-MODEL_CHOICES = {MODEL_AUTO: "Automatic (Bluetooth name)", **{key: p.name for key, p in PROFILES.items()}}
+MODEL_CHOICES = (MODEL_AUTO, *PROFILES)
 
 
 def detect_model(name: str | None) -> str | None:

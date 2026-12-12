@@ -139,7 +139,12 @@ def ha_runtime(device_module, monkeypatch):
     constants.Platform = Platform
     monkeypatch.setitem(sys.modules, constants.__name__, constants)
     exceptions = types.ModuleType("homeassistant.exceptions")
-    exceptions.ConfigEntryNotReady = type("ConfigEntryNotReady", (Exception,), {})
+    class ConfigEntryNotReady(Exception):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args)
+            self.translation_key = kwargs.get("translation_key")
+
+    exceptions.ConfigEntryNotReady = ConfigEntryNotReady
     monkeypatch.setitem(sys.modules, exceptions.__name__, exceptions)
 
     class Entity:
@@ -185,6 +190,26 @@ def ha_runtime(device_module, monkeypatch):
     entity_platform.AddEntitiesCallback = object
     for module in (helpers, entity, entity_platform):
         monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    # Implements the selector's documented validation/serialization boundary. HA's
+    # full selector module imports the entire core; Probatio itself stays real.
+    import probatio
+
+    class SelectSelector:
+        def __init__(self, config):
+            self.config = config
+
+        def __call__(self, value):
+            return probatio.In(self.config["options"])(value)
+
+        def serialize(self):
+            return {"selector": {"select": self.config}}
+
+    selector = types.ModuleType("homeassistant.helpers.selector")
+    selector.SelectSelector = SelectSelector
+    selector.SelectSelectorConfig = dict
+    selector.SelectSelectorMode = types.SimpleNamespace(DROPDOWN="dropdown")
+    monkeypatch.setitem(sys.modules, selector.__name__, selector)
 
     def load(name):
         fullname = f"_nubert_transport_tests.{name}"

@@ -13,7 +13,8 @@ listed separately; command confirmation must not be interpreted as confirmation 
 The owner confirmed bidirectional volume communication through an ESPHome proxy with beta 1:
 HA volume writes work and external HDMI-CEC changes are reflected immediately. The same owner
 tested the following input, power and mute commands directly. Beta 2 implements those mappings
-in `models.py`; end-to-end beta 2 model/migration testing is still pending.
+in `models.py`; its power, volume, mute and input controls have since passed owner hardware tests.
+That report does not separately establish every migration/override path.
 
 Input command bytes are `[0x0F][0x01][value]`: the existing 16-bit little-endian opcode is
 `0x010F` (the command byte is `0x0F`, followed by the existing `0x01` header byte).
@@ -49,14 +50,75 @@ Input labels are decoded with the active profile and out-of-range values are unk
 The X-2 `0E01<value>` input and `4A01<value>` mute echo handlers are not enabled for XS-7500
 until those notification formats are verified. Successful HA input and mute writes update
 state optimistically. The profile's input/power value decoders define model semantics but
-do not establish notification opcodes. Beta 2 acceptance must capture external source and
+do not establish notification opcodes. Further analysis must capture external source and
 mute changes separately. No power or input bulk-status subcode is guessed.
 
 Only volume status fields are enabled for XS-7500 bulk decoding. The existing three bulk
 queries used in the successful beta 1 test are retained, but this does not verify each queried
-subcode. The dedicated EQ trigger is omitted; EQ/DSP/preset/pairing commands and entities are
-not exposed on XS-7500 without evidence. X-2 retains its original controls and readback.
+subcode. The dedicated EQ trigger is omitted; EQ and save-preset commands remain disabled,
+and pairing is explicitly blocked. Beta 3 enables only the additional writes documented below.
+X-2 retains its original controls and readback.
 The CCCD transport adapter is unchanged. See [hardware test status](hardware-tests.md).
+
+### XS-7500 DSP writes verified for beta 3
+
+These are owner-tested individual values, not evidence for every value within a range.
+The UI step and transport payload whitelist allow exactly these values. The existing tone
+encoder `(value - 20) * 0.5` matches the observations; integer-Hz and boolean encoders also
+match. No new readback subcodes or echoes are enabled by these write tests.
+
+| Control | Verified command bytes | Observed result |
+|---|---|---|
+| Bass | `210110`, `210114`, `210118` | −2, 0, +2 dB |
+| Mid-High | `230110`, `230114`, `230118` | −2, 0, +2 dB |
+| Balance | `250110`, `250114`, `250118` | Right −2 dB, 0.0 dB, Left −2 dB |
+| Loudness | `2B0200`, `2B0201` | Off, On |
+| Highpass | `270128`, `27013C`, `270150` | 40, 60, 80 Hz |
+| Subwoofer crossover | `29013C`, `290150`, `290164` | 60, 80, 100 Hz |
+| Analog gain | `330100`, `330101` | 0, +6 dB |
+| Recall preset | `490101`, `490102`, `490103` | Preset 1, 2, 3 |
+
+Balance's signed value encodes **which channel is attenuated**: negative is right quieter,
+positive is left quieter according to the observed display. It must not be relabeled as
+negative pan-left or pan-right without clarifying attenuation. The raw direction is preserved.
+The specialized entity translation changes its label but not its `balance` unique-ID suffix.
+
+Successful writes update the XS DSP state optimistically. Incoming X-2-style DSP echoes and
+bulk values are traced but ignored for XS until readback is measured. A preset recall clears
+previous optimistic DSP state, since the preset may change it and no decoder is verified.
+`490100` showed no recognizable action and is not offered or accepted by the XS writer.
+5-band EQ, its query trigger, and saving presets remain unverified and disabled.
+
+### Potentially destructive opcode: `0x012F`
+
+**Do not replay `2F0101` on XS-7500.** The owner observed the display **“Reset all”**.
+This establishes potentially destructive behavior, not that a complete factory reset was
+performed. It is not a verified XS Bluetooth-pairing command. The entire opcode is explicitly
+blocked for XS, including `2F0100`; no pairing entity is supplied.
+
+The X-2 implementation retains its original pairing button payload `2F0100`. The owner also
+reports `2F0101` as pairing behavior on X-4000. Neither observation transfers to XS-7500.
+Unknown/unresolved models have no default X-2 profile and cannot connect, prime or write.
+The final packet-writing boundary enforces the model policy, so a direct packet call cannot
+bypass the block. The integration never writes unknown opcodes to discover capabilities.
+
+### DEBUG diagnostics and unknown frames
+
+The existing status queries and validated control writes are logged as `TX HEX`; incoming
+public control/status bytes are logged as `RX HEX` **before** profile filtering. Every parsed
+bulk subcode is logged separately, including unsupported ones. A scalar example is
+`RX bulk subcode=0x20 value=18`, which does not establish a verified XS bass status decoder.
+Duplicate TLV fields retain their original order in the RX trace.
+
+Only public known control/echo layouts and scalar bulk values are printed in full. Unknown
+packet bodies and multi-byte bulk values are redacted to avoid leaking passcodes or unrelated
+private data. The opcode/subcode and byte count remain visible; no authentication operation
+is added. All trace messages use DEBUG and omit identifying device metadata. Existing external
+HA/library error messages should still be anonymized before sharing.
+
+Malformed bulk lengths/TLVs and non-exact EQ layouts are rejected. Unrecognized or model-filtered
+packets cannot change state or trigger entity updates. Diagnostic logging never enables a
+decoder or sends an experimental command. README describes enabling the logger.
 
 ## Transport
 
@@ -126,7 +188,7 @@ no `skip_cccd` API is assumed there either.
 
 Beta 1 now also has owner-reported physical XS-7500 volume reception and control through an
 ESPHome proxy. This does not verify the additional X-2 fields below for XS-7500.
-See README for the expanded beta 2 manual acceptance test.
+See README for the expanded beta 3 manual acceptance test.
 
 ## Packet format
 

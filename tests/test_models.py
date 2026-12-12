@@ -64,9 +64,13 @@ def test_override_and_unknown_resolution(models):
     assert models.resolve_model("future_model", "nubert X-BASE") is None
 
 
-def test_xs_excludes_unverified_dsp_and_unknown_inputs(models):
+def test_xs_excludes_unverified_functions_and_unknown_inputs(models):
     c, profile = models.const, models.XS7500
-    assert profile.supported_opcodes == frozenset({c.OPCODE_VOLUME, c.OPCODE_INPUT, c.OPCODE_POWER, c.OPCODE_MUTE})
+    assert profile.supported_opcodes == frozenset({
+        c.OPCODE_VOLUME, c.OPCODE_INPUT, c.OPCODE_POWER, c.OPCODE_MUTE,
+        c.OPCODE_BASS, c.OPCODE_MID_HIGH, c.OPCODE_BALANCE, c.OPCODE_LOUDNESS,
+        c.OPCODE_HIGHPASS, c.OPCODE_SUB_CROSSOVER, c.OPCODE_ANALOG_GAIN, c.OPCODE_PRESET,
+    })
     assert profile.decode_input(9) is None
     assert profile.decode_status_blob({0x0A: b"\x2e", 0x20: b"\x14", 0x4A: b"\x01"}) == {"volume_db": -54.0}
     assert profile.decode_echo(c.OPCODE_BASS - 1, b"\x14") == {}

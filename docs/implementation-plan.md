@@ -64,3 +64,27 @@ The successful beta 1 report establishes external HDMI-CEC volume reception thro
 integration, but supplies no new raw input/mute/power status frames. Stage 2 therefore keeps
 power optimistic, exposes no unverified XS DSP controls, retains the proven bulk queries and
 omits the dedicated EQ trigger for XS. `notifications.py` is unchanged.
+
+## Stage 3: verified DSP writes and diagnostics for v0.2.0-beta.3
+
+The owner reported successful beta 2 power, bidirectional volume, mute and input tests and
+provided discrete DSP write observations. `models.py` now holds finite write controls for
+the tested tone/balance/Hz values, Loudness, Analog gain and preset recall 1–3. Existing
+encoders are reused; neither full value ranges nor readback fields are inferred. XS DSP
+state follows successful writes and is invalidated on recall. The number platform applies
+profile-specific steps/labels without changing unique-ID suffixes.
+
+`2F0101` displayed “Reset all” on XS; the entire pairing opcode is blocked at the final
+write boundary. Unresolved devices no longer default to X-2 and cannot connect, prime or
+write. X-2's original pairing button, DSP ranges, EQ and save-preset support are retained.
+No capability probing or live command execution is part of development.
+
+`diagnostics.py` supplies DEBUG-only RX traces before model filtering and per-subcode bulk
+logs, including unsupported scalar fields. Validated TX commands/queries are traced by the
+single write boundary. Unclassified bodies and multi-byte bulk values are redacted; malformed
+or unknown packets do not alter state or notify listeners. Profile readback gating is unchanged.
+The CCCD adapter remains unchanged. Model-selector and balance labels use EN/DE translations;
+tests compare all translation keys, placeholders and selector IDs.
+
+See the hardware-test evidence matrix and beta 3 README procedure. Local tests do not replace
+the pending integrated beta 3 hardware/Marketplace installation checks.

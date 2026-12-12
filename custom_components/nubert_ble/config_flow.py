@@ -9,6 +9,7 @@ from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import callback
+from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig, SelectSelectorMode
 
 from .const import DOMAIN
 from .model_config import advertised_name
@@ -16,7 +17,9 @@ from .models import CONF_MODEL, MODEL_AUTO, MODEL_CHOICES, resolve_model
 
 
 def _model_schema(default: str = MODEL_AUTO) -> probatio.Schema:
-    return probatio.Schema({probatio.Required(CONF_MODEL, default=default): probatio.In(MODEL_CHOICES)})
+    return probatio.Schema({probatio.Required(CONF_MODEL, default=default): SelectSelector(
+        SelectSelectorConfig(options=list(MODEL_CHOICES), translation_key="model", mode=SelectSelectorMode.DROPDOWN)
+    )})
 
 
 class NubertConfigFlow(ConfigFlow, domain=DOMAIN):

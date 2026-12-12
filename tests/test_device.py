@@ -10,7 +10,7 @@ def test_fallback_delivers_protocol_status_and_unloads(device_module, proxy_clie
     async def run():
         proxy = proxy_client()
         monkeypatch.setattr(device_module, "establish_connection", AsyncMock(return_value=proxy.client))
-        device = device_module.NubertDevice(object(), "00:00:00:00:00:01")
+        device = device_module.NubertDevice(object(), "00:00:00:00:00:01", device_module.PROFILES["x2"])
         primed = asyncio.Event()
 
         async def prime():
@@ -39,7 +39,7 @@ def test_fallback_delivers_protocol_status_and_unloads(device_module, proxy_clie
 def test_failed_connection_is_released_before_retry(device_module, proxy_client, monkeypatch, failure):
     async def run():
         proxy = proxy_client()
-        device = device_module.NubertDevice(object(), "00:00:00:00:00:01")
+        device = device_module.NubertDevice(object(), "00:00:00:00:00:01", device_module.PROFILES["x2"])
         monkeypatch.setattr(device_module, "establish_connection", AsyncMock(return_value=proxy.client))
         if failure == "start":
             proxy.client.start_notify = AsyncMock(side_effect=BleakError("other error"))
@@ -72,7 +72,7 @@ def test_failed_connection_is_released_before_retry(device_module, proxy_client,
 def test_reconnect_uses_fresh_handle_and_ignores_old_callbacks(device_module, proxy_client, monkeypatch):
     async def run():
         first, second = proxy_client(handle=12), proxy_client(handle=44)
-        device = device_module.NubertDevice(object(), "00:00:00:00:00:01")
+        device = device_module.NubertDevice(object(), "00:00:00:00:00:01", device_module.PROFILES["x2"])
         monkeypatch.setattr(device_module.const, "RECONNECT_BACKOFF_SECONDS", (0,))
         connected = asyncio.Event()
         attempts = 0
@@ -123,7 +123,7 @@ def test_unload_during_regular_subscribe_disconnects(device_module, proxy_client
         proxy.client.start_notify = AsyncMock(side_effect=subscribe)
         proxy.client.disconnect = AsyncMock(side_effect=proxy.backend._async_ble_device_disconnected)
         monkeypatch.setattr(device_module, "establish_connection", AsyncMock(return_value=proxy.client))
-        device = device_module.NubertDevice(object(), "00:00:00:00:00:01")
+        device = device_module.NubertDevice(object(), "00:00:00:00:00:01", device_module.PROFILES["x2"])
         await device.async_start()
         await asyncio.wait_for(entered.wait(), 1)
         await device.async_stop()

@@ -47,7 +47,7 @@ def test_media_player_commands_and_ids(ha_runtime, model, on, off, source, sourc
         device._apply_echo(0x010E, b"\x09")
         assert entity.source == ("Port" if model == "x2" else None)
         sound_feature = module.MediaPlayerEntityFeature.SELECT_SOUND_MODE
-        assert bool(entity._attr_supported_features & sound_feature) is (model == "x2")
+        assert bool(entity._attr_supported_features & sound_feature)
     asyncio.run(run())
 
 
@@ -73,9 +73,9 @@ def test_write_failure_does_not_change_optimistic_state(ha_runtime, model):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("platform,count", [("number", 10), ("switch", 2), ("select", 2), ("button", 1)])
+@pytest.mark.parametrize("platform,count,xs_count", [("number", 10, 5), ("switch", 2, 2), ("select", 2, 1), ("button", 1, 0)])
 @pytest.mark.parametrize("model", ["x2", "xs_7500"])
-def test_platforms_only_create_supported_entities(ha_runtime, platform, count, model):
+def test_platforms_only_create_supported_entities(ha_runtime, platform, count, xs_count, model):
     async def run():
         profiles = importlib.import_module("_nubert_transport_tests.models")
         module = ha_runtime.load(platform)
@@ -84,7 +84,7 @@ def test_platforms_only_create_supported_entities(ha_runtime, platform, count, m
         hass = SimpleNamespace(data={"nubert_ble": {"unchanged": device}})
         entities = []
         await module.async_setup_entry(hass, entry, entities.extend)
-        assert len(entities) == (count if model == "x2" else 0)
+        assert len(entities) == (count if model == "x2" else xs_count)
         assert all(entity._attr_unique_id.startswith("test_") for entity in entities)
     asyncio.run(run())
 
@@ -117,4 +117,4 @@ def test_xs_ignores_dsp_pushes_and_power_guesses(ha_runtime):
     assert device.state.bass_db is None
     assert device.state.volume_db == -54
     with pytest.raises(ValueError, match="not supported"):
-        asyncio.run(device.async_write(profiles.const.OPCODE_PRESET, b"\x01"))
+        asyncio.run(device.async_write(profiles.const.OPCODE_SAVE_PRESET, b"\x01"))

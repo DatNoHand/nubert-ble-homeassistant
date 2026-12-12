@@ -35,11 +35,15 @@
       "invalid_model": "Wähle ein unterstütztes Lautsprechermodell aus."
     }
   },
+  "exceptions": {
+    "unknown_model": { "message": "Modell unbekannt. Wähle das Lautsprechermodell unter Konfigurieren aus." }
+  },
   "entity": {
     "number": {
       "bass": { "name": "Bass" },
       "mid_high": { "name": "Mitten und Höhen" },
       "balance": { "name": "Balance" },
+      "balance_attenuation": { "name": "Balance (− rechts leiser / + links leiser)" },
       "highpass": { "name": "Hochpassfrequenz" },
       "sub_crossover": { "name": "Subwoofer-Trennfrequenz" },
       "eq_band": { "name": "Equalizer-Band {band}" }
@@ -54,6 +58,15 @@
     },
     "button": {
       "bt_pairing_mode": { "name": "Bluetooth-Kopplungsmodus" }
+    }
+  },
+  "selector": {
+    "model": {
+      "options": {
+        "auto": "Automatisch (Bluetooth-Name)",
+        "x2": "X-2 / nuPro X-4000",
+        "xs_7500": "nuPro XS-7500"
+      }
     }
   }
 }

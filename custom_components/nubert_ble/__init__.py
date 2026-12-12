@@ -24,7 +24,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     selection = entry.options.get(CONF_MODEL, entry.data.get(CONF_MODEL, MODEL_AUTO))
     profile = resolve_model(selection, advertised_name(hass, entry.data[CONF_ADDRESS]), entry.title)
     if profile is None:
-        raise ConfigEntryNotReady("Model unknown; select the speaker model in Configure")
+        raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="unknown_model")
     device = NubertDevice(hass, entry.data[CONF_ADDRESS], profile)
     await device.async_start()
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = device

@@ -165,11 +165,12 @@ def test_setup_resolves_model_before_starting_connection(ha_runtime, monkeypatch
 
 def test_model_form_serializes_with_ha_validator(ha_runtime):
     module = ha_runtime.load("config_flow")
-    fields = probatio.to_field_list(module._model_schema())
-    assert fields == [{
-        "type": "select", "options": list(module.MODEL_CHOICES.items()),
-        "name": "model", "required": True, "default": "auto",
-    }]
+    # HA supplies a custom serializer for selectors when serializing flow schemas.
+    fields = probatio.to_field_list(module._model_schema(), custom_serializer=lambda node: node.serialize())
+    assert fields[0]["name"] == "model"
+    assert fields[0]["default"] == "auto"
+    assert fields[0]["selector"]["select"]["options"] == list(module.MODEL_CHOICES)
+    assert fields[0]["selector"]["select"]["translation_key"] == "model"
 
 
 def test_advertised_name_falls_back_to_ble_device(ha_runtime):

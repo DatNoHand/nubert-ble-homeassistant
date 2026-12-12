@@ -20,15 +20,19 @@ def parse_status_blob(payload: bytes) -> dict[int, bytes] | None:
     if len(payload) < 2 or payload[0] != 0x86:
         return None
     length = payload[1]
+    if len(payload) != length + 2:
+        return None
     data = payload[2 : 2 + length]
     result: dict[int, bytes] = {}
     i = 0
-    while i + 2 <= len(data):
+    while i < len(data):
+        if i + 2 > len(data):
+            return None
         subcode = data[i]
         vlen = data[i + 1]
         value = data[i + 2 : i + 2 + vlen]
         if len(value) != vlen:
-            break
+            return None
         result[subcode] = value
         i += 2 + vlen
     return result
@@ -42,7 +46,7 @@ def parse_eq_bands_push(payload: bytes) -> bytes | None:
     the 5 raw band bytes, or None if payload doesn't match this shape.
     """
     if (
-        len(payload) < 2 + const.EQ_BAND_COUNT
+        len(payload) != 2 + const.EQ_BAND_COUNT
         or payload[0] != const.STATUS_SUBCODE_EQ_BANDS
         or payload[1] != const.EQ_BAND_COUNT
     ):

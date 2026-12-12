@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from homeassistant.components.number import NumberEntity, NumberEntityDescription, NumberMode
 from homeassistant.config_entries import ConfigEntry
@@ -151,6 +151,12 @@ class NubertNumber(NumberEntity):
     def __init__(
         self, device: NubertDevice, entry: ConfigEntry, description: NubertNumberDescription
     ) -> None:
+        if (control := device.profile.write_control(description.opcode)) is not None:
+            description = replace(
+                description, native_min_value=min(control.values), native_max_value=max(control.values),
+                native_step=control.values[1] - control.values[0],
+                translation_key=control.translation_key or description.translation_key,
+            )
         self.entity_description = description
         self._device = device
         address = entry.data[CONF_ADDRESS]
@@ -173,6 +179,8 @@ class NubertNumber(NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         desc = self.entity_description
+        if (control := self._device.profile.write_control(desc.opcode)) is not None:
+            control.validate_value(value)
         byte_value = desc.to_byte(value)
         if desc.band_index is not None:
             payload = protocol.encode_eq_band(desc.band_index, byte_value)
