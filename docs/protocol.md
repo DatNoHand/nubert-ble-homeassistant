@@ -121,7 +121,16 @@ All incoming/outgoing bytes are logged as `RX HEX` / `TX HEX` exclusively at DEB
 before profile filtering. Parsed bulk subcodes and complete values include unsupported data.
 No blanket redaction is applied to unknown opcodes or multi-byte values. Only positively
 identified authentication fields should be redacted; none is identified in this protocol.
-The integration sends no passcode. See README for logging configuration and anonymize shared logs.
+The integration sends no passcode. Enable packet logging only when needed and anonymize shared
+logs, including addresses logged by Home Assistant and its Bluetooth libraries:
+
+```yaml
+logger:
+  default: info
+  logs:
+    custom_components.nubert_ble.device: debug
+    custom_components.nubert_ble.notifications: debug
+```
 
 ## BLE transport
 
@@ -151,3 +160,30 @@ References retained for the isolated workaround:
 - [Connect.Z alternative](https://github.com/jakob8st8rm4nn/home-assistant-awox-connect-z/blob/main/custom_components/awox_connect_z/client.py)
 - [bleak-esphome 4.0.0](https://github.com/Bluetooth-Devices/bleak-esphome/blob/v4.0.0/src/bleak_esphome/backend/client.py)
 - [aioesphomeapi 46.25.0](https://github.com/esphome/aioesphomeapi/blob/v46.25.0/aioesphomeapi/client.py)
+
+## Compatibility review for 0.2.0
+
+Compared with upstream `2983be2`, X-2 retains its input order, power polarity, scalar encoders,
+tone/EQ limits, indexed EQ writes, original three bulk queries, dedicated EQ query, preset
+actions and `2F0100` pairing trigger. Existing entity unique-ID suffixes and the integration
+domain are unchanged; version-1 entries migrate to model-aware version 2. UI names and some
+entity categories change, while user-customized entity names and existing entity IDs remain.
+
+This is not identical state behavior: power and EQ no longer default to on/flat, and a new
+connection resets the snapshot. X-2 power, mute, input and preset writes update optimistically
+after a successful GATT write; this does not prove a physical state or successful preset save.
+Power and active-preset RX are not inferred for X-2. Its save action still displays the last
+selected slot and does not automatically recall it. Boolean RX now accepts only 0/1, EQ values
+must be in range, and malformed/inexact-length frames are rejected instead of partially applied.
+These differences are covered by automated checks; no new physical X-2 regression run is claimed.
+
+The upstream HA minimum was 2024.1.0. The fork supports 2026.11.0+, matching the native
+[Marketplace baseline](https://contributors.home-assistant.io/marketplace/) and the BLE API
+versions listed above. This is a conservative supported baseline, not a claim that the BLE
+protocol requires 2026.11: local brands were introduced in 2026.3 and direct `probatio` imports
+depend on the validation engine introduced in
+[2026.9](https://contributors.home-assistant.io/blog/2026/09/30/probatio-validation-engine/).
+Older releases were not validated with this integration; restoring their support would require
+separate dependency/runtime checks, outside this release's scope. Local unit tests run on
+Python 3.13 with HA boundaries stubbed; HA 2026.11 itself requires Python 3.14.2+ and was not
+started as a full runtime in this workspace.

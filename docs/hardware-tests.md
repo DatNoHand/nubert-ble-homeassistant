@@ -21,7 +21,9 @@ was seen on the device, not in an RX HEX capture. Individual writes and supplied
 not mean that every numeric value or firmware version has been tested. Global/preset scope
 and source attribution are in the [protocol reference](protocol.md#state-synchronization-and-preset-scope).
 
-Beta 7 changes still to test on hardware:
+The owner reports that beta 7 works in the integrated hardware tests performed so far.
+No separate per-case results or additional firmware versions were supplied. The beta 7
+acceptance scope is recorded below without treating each item as individually verified:
 
 - Last confirmed values stay visible during recall and manual reads; new RX updates each
   entity. Missing fields are not treated as fresh; disconnect remains unavailable and
@@ -30,7 +32,8 @@ Beta 7 changes still to test on hardware:
   follow actual RX; the save selector does not claim successful storage or retry the save.
 - Alphabetical Tone/Ton groups, unprefixed Preset/Klangprofil, Balance and Analog gain under
   Configuration; existing entity IDs, unique IDs and customized names survive the upgrade.
-- Repeat X-2, proxy restart and unload/connection-slot release regressions.
+
+Remaining regression checks: repeat X-2, proxy restart and unload/connection-slot release tests.
 
 Automated tests cover pure codecs, model guards, device-authoritative state/freshness,
 entity updates, migration, translations, cancellation and reconnect. Real Bleak/ESPHome classes

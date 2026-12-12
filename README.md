@@ -1,101 +1,109 @@
-# Nubert BLE for Home Assistant
+﻿# Nubert BLE
 
-Local BLE control for **Nubert nuPro X-4000 / X-2** and **nuPro XS-7500**, including
-active ESPHome Bluetooth proxies. The original X-2 implementation is preserved;
-XS-7500 support is based on owner hardware tests. This is a community integration.
-Fork of [DatNoHand/nubert-ble-homeassistant](https://github.com/DatNoHand/nubert-ble-homeassistant).
+Control your Nubert nuPro speakers from Home Assistant over local Bluetooth.
+Adjust volume, select inputs and tune the sound without a cloud service or account.
+Connect through Home Assistant's Bluetooth adapter or an **active ESPHome Bluetooth proxy**.
 
-## Installation and model selection
+This independent community integration is not affiliated with Nubert.
+Version **0.2.0** is the first stable release of this fork. Marketplace catalog approval is not claimed.
 
-Requires **Home Assistant 2026.11.0+**, Bluetooth integration and either Linux/BlueZ
-or an active ESPHome proxy with a free connection slot. Only one BLE management
-connection is possible: close X-Remote/nRF Connect when using Home Assistant.
-The missing-CCCD workaround is ESPHome-specific; it does not fix CoreBluetooth/macOS.
+## Supported models and controls
 
-- **Marketplace/HACS:** add this fork as a custom integration repository, select
-  Nubert BLE and enable pre-releases to install a beta. Catalog approval is not claimed.
-- **Manual:** copy `custom_components/nubert_ble/` into HA's `config/custom_components/`
-  directory and restart. Add Nubert BLE through Settings > Devices & services.
-
-Automatic detection recognizes `nubert X-2 <suffix>` and `nubert X-BASE` (XS-7500).
-If ambiguous, select the model explicitly during setup or through **Configure**.
-Saving the model option reloads the entry. Unknown models cannot connect or send commands.
-Existing entries migrate without changing the domain `nubert_ble`, address or unique IDs;
-do not delete/recreate entries for an update. Back up HA before upgrading.
-
-## Functions
-
-| Function | X-4000 / X-2 | XS-7500 |
+| Model | Bluetooth name | Support |
 |---|---|---|
-| Power, volume, mute, inputs | Original model semantics | Verified, including HDMI-CEC volume updates |
-| Bass / Mid-High / Balance | -5..+5 dB, 0.5 dB | -10..+10 dB, 0.5 dB |
-| Five-band EQ | Original indexed codec | Verified indexed writes, -6..+6 dB, 1 dB |
-| Highpass / subwoofer crossover | 10..140 / 20..140 Hz | Same Hz ranges and 1 Hz steps |
-| Loudness / analog gain | Supported | Verified; analog gain 0/+6 dB |
-| Recall / save slots 1-3 | Original controls | Verified; explicit save then activates that slot |
-| Wide Sound, Channel, Display, Auto power | Not added | Verified; enabled by default |
-| Bluetooth pairing | Original trigger | Excluded, along with factory reset |
+| nuPro X-4000 / X-2 | `nubert X-2 <suffix>` | Original integration support retained |
+| nuPro XS-7500 | `nubert X-BASE` | Extended support, tested by the owner through an ESPHome proxy |
 
-XS inputs are AUX, Bluetooth, Wireless, Coaxial 1/2, Optical 1/2, USB and Port (HDMI-ARC).
-Code `09` is unidentified and excluded. Negative balance attenuates the right channel
-(shifts left); positive attenuates the left channel (shifts right).
-Loudness and Wide Sound are independent. See [protocol details and evidence](docs/protocol.md).
+Both profiles provide power, volume, mute, input selection, Bass, Mid-High, Balance,
+five-band equalizer, Loudness, highpass, subwoofer crossover, analog gain and presets.
+The XS-7500 also provides Wide Sound, channel selection, display content and lighting,
+auto power and a manual status refresh. English and German translations are included.
 
-XS state comes from actual RX feedback. Start, reload, reconnect, confirmed preset recall
-and the **Refresh status** button share one coalesced read path. Last confirmed values stay
-visible during refresh; internally, pending fields remain pending until valid RX arrives.
-Missing replies or failed reads never turn cached values into newly confirmed values.
-A lost connection makes entities unavailable; a new connection starts with unknown state.
-No cached HA settings are written back to initialize the speaker.
+On the XS-7500, volume changes made through HDMI-CEC appear in Home Assistant.
+Available inputs are AUX, Bluetooth, Wireless, Coaxial 1/2, Optical 1/2, USB and
+Port (HDMI-ARC). Sound settings and ranges follow the selected model.
+Other Nubert models are not currently supported.
 
-Explicit XS **Save preset** sends save once, then recall once. Only actual preset RX triggers
-status synchronization. There is no save acknowledgement, so the save selector remains
-unknown; loading a slot does not independently confirm that the preceding save succeeded.
-Preset raw zero is shown as **Custom / Individuell**, with no recall-zero write.
+## Requirements
 
-## Entity names and configuration
+- **Home Assistant 2026.11.0 or newer**, with the Bluetooth integration enabled.
+- A supported local Bluetooth adapter (Linux/BlueZ) or an active ESPHome Bluetooth
+  proxy in range, with a free connection slot. Passive scanning alone is insufficient.
+- Close X-Remote, nRF Connect and other apps connected to the speaker: only one
+  Bluetooth management connection can be used at a time.
 
-Klangprofil / Preset stays unprefixed. Sound controls use short alphabetically ordered groups:
-**Ton/Tone 1** Bass and Mid-High, **2** Loudness and Wide Sound, **3 EQ 1-5** ascending from
-60 Hz to 16 kHz, and **4** Highpass and Subwoofer. The media player keeps its device name.
-Sliders and step sizes are unchanged; there are no custom cards or child devices.
+2026.11.0 is the supported release baseline for the native Marketplace and Bluetooth stack.
+Older Home Assistant versions have not been validated; it is not a BLE protocol requirement.
 
-**Configuration:** Balance, Analog gain, Channel, Display content/light, Auto power,
-Save preset and Refresh status. Other sound controls remain under **Controls**.
-On reload, HA updates the integration-provided names and categories using the existing
-unique IDs. Existing entity IDs and user-customized names are retained; customized names
-can naturally change the sort order. This uses HA's [normal entity registration](https://github.com/home-assistant/core/blob/dev/homeassistant/helpers/entity_registry.py),
-without rewriting IDs or resetting user preferences. English and German translations are included.
+<!-- ha-marketplace:exclude-start -->
+## Installation
 
-## Diagnostics and limitations
+Add `https://github.com/schmurgel-tg/nubert-ble-homeassistant` as a custom integration
+repository in the **Home Assistant Marketplace**, then install **Nubert BLE**.
+Enable pre-release versions when installing a beta and restart Home Assistant as prompted.
+See the [Marketplace guide](https://www.home-assistant.io/integrations/marketplace/)
+for adding custom repositories. The repository retains `hacs.json` for the Marketplace;
+a separate HACS installation is not required on supported Home Assistant versions.
 
-Enable complete packet traces when needed:
+For a manual installation, copy `custom_components/nubert_ble/` from the chosen release
+into your Home Assistant `config/custom_components/` directory, then restart Home Assistant.
+Back up Home Assistant before upgrading, and keep existing integration entries when updating.
+<!-- ha-marketplace:exclude-end -->
 
-```yaml
-logger:
-  default: info
-  logs:
-    custom_components.nubert_ble.device: debug
-    custom_components.nubert_ble.notifications: debug
-```
+## Configuration and everyday use
 
-`TX HEX`, `RX HEX` and bulk subcode/value messages are DEBUG-only and retain unknown payloads.
-Only positively identified authentication data should be redacted; none is identified in the
-documented protocol. Anonymize logs before sharing, including HA/library address information.
+Open **Settings > Devices & services** and configure the discovered **Nubert BLE** device,
+or select **Add integration > Nubert BLE**. Automatic model selection uses the Bluetooth
+name. If the name is ambiguous, choose the model explicitly during setup or through
+the integration's **Configure** option.
+Choose the actual speaker model: command meanings differ, so an XS-7500 advertising as
+`nubert X-BASE` must not use the X-2 profile.
 
-- XS `2F01..` is strictly blocked: `2F0101` displayed **Reset all**. Manual device pairing
-  produced no recognizable BLE status notification; no pairing/reset operation is inferred.
-- X-2 power/preset readback remains unverified; its explicit-write optimistic core behavior
-  is retained. XS controls wait for actual feedback. No default on/flat state is fabricated.
-- The isolated ESPHome CCCD fallback depends on guarded private backend attributes. It first
-  tries regular `start_notify`; incompatible layouts fail and reconnect rather than silently
-  operating without reception. [Transport/API references](docs/protocol.md#ble-transport).
-- Owner hardware tests passed through beta 6; the new save-then-activate sequence and retained
-  values during recall still need an integrated beta 7 run. [Hardware evidence](docs/hardware-tests.md).
+Use the media player for power, volume, mute and inputs. Sound sliders and switches
+are grouped as **Tone / Ton**; equalizer bands are ordered from low to high frequency.
+Balance, analog gain, channel, display, auto power, preset saving and **Refresh status**
+are in the device's **Configuration** section.
 
+Use **Preset / Klangprofil** to load a preset. **Save preset** is a separate, explicit
+action that saves to the chosen slot and activates it on the XS-7500. **Custom / Individuell**
+means the speaker reports custom settings. **Refresh status** reads the current settings
+from the speaker when needed; normal XS-7500 updates and reconnects happen automatically.
+
+## Limitations and help
+
+- The owner reports successful XS-7500 integrated hardware tests with beta 7.
+  This does not establish compatibility with every firmware version or Bluetooth setup.
+  X-4000 / X-2 support is retained, but a new physical regression run is still outstanding.
+- Bluetooth pairing and factory reset are deliberately unavailable for the XS-7500.
+- Preset saving has no recognizable success acknowledgement. The save control cannot
+  confirm that the speaker stored the preset.
+- X-2 power and preset feedback is not hardware-verified. Power and EQ start as unknown
+  instead of assuming the speaker is on with a flat EQ. Explicit X-2 power and preset
+  actions retain optimistic feedback; XS-7500 state updates follow device feedback.
+- The workaround for missing Bluetooth notification descriptors supports ESPHome proxies.
+  It does not resolve the corresponding macOS/CoreBluetooth limitation.
+
+If the device is unavailable, check Bluetooth range, proxy connection capacity and whether
+another app is connected. Report problems in this fork's
+[issue tracker](https://github.com/schmurgel-tg/nubert-ble-homeassistant/issues).
+For diagnostic logging, protocol details and model differences, see the
+[protocol reference](docs/protocol.md). Test evidence and remaining checks are maintained in
+[hardware test status](docs/hardware-tests.md).
+
+<!-- ha-marketplace:exclude-start -->
 ## Development
 
 Install `requirements-test.txt` in a virtual environment and run `python -m pytest tests/`.
-The tests use real Bleak/ESPHome classes with a mocked proxy API and stub HA boundaries;
-they do not replace a full HA runtime, Marketplace installation or physical regression run.
-No automatic HA deployment is performed. License: [MIT](LICENSE).
+The suite uses real Bleak/ESPHome classes with a mocked proxy API and stub Home Assistant
+boundaries; it does not replace full Home Assistant or physical device testing.
+<!-- ha-marketplace:exclude-end -->
+
+## Credits and license
+
+Originally developed by [@DatNoHand](https://github.com/DatNoHand) in
+[DatNoHand/nubert-ble-homeassistant](https://github.com/DatNoHand/nubert-ble-homeassistant).
+This fork is maintained by [@schmurgel-tg](https://github.com/schmurgel-tg), with XS-7500
+support and ESPHome proxy improvements. The integration uses an original community icon,
+not an official Nubert logo.
+
+Licensed under the [MIT License](LICENSE). The original copyright and license notices are preserved.
