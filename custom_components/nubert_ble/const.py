@@ -1,9 +1,4 @@
-"""Constants for the Nubert X-2 BLE integration.
-
-All opcode/subcode/formula details below come from reverse-engineering documented in
-docs/concepts/nubert-ble-protocol.md in the `infrastructure` repo. That file is the
-source of truth if these ever need to be revisited.
-"""
+"""Wire constants and legacy X-2 limits; see docs/protocol.md for model differences."""
 
 DOMAIN = "nubert_ble"
 
@@ -36,8 +31,16 @@ OPCODE_MUTE = 0x014B
 OPCODE_EQ_BAND = 0x0211
 OPCODE_LOUDNESS = 0x022B
 
-# Dedicated "give me the live 5-band EQ state" trigger -- NOT part of the bulk 0x86 status-query
-# mechanism (confirmed: subcode 0x10 never appears in any bulk-query response, even right after a
+# XS-7500 settings; TX/RX evidence is recorded separately in docs/protocol.md.
+OPCODE_WIDE_SOUND = 0x0175
+OPCODE_CHANNEL = 0x0137
+OPCODE_DISPLAY_CONTENT = 0x0143
+OPCODE_DISPLAY_LIGHT = 0x0145
+OPCODE_AUTO_POWER = 0x011B
+XS_STATUS_QUERY = bytes.fromhex("860410364248")
+
+# X-2-only "give me the live 5-band EQ state" trigger -- NOT part of its bulk 0x86 status-query
+# mechanism (on X-2, subcode 0x10 never appears in any bulk-query response, even right after a
 # preset switch). Writing this opcode with payload 0x10 makes the device push an unsolicited
 # indication shaped [0x10][0x05][band0..band4] -- the official app sends this when its EQ screen
 # opens. Discovered 2026-09-26 from nubert_app_4.log record [431]/[436] and confirmed live.
@@ -55,8 +58,7 @@ STATUS_SUBCODE_LOUDNESS = 0x2A
 STATUS_SUBCODE_ANALOG_GAIN = 0x32
 STATUS_SUBCODE_MUTE = 0x4A
 
-# Not a bulk-query subcode -- the tuple-shaped tag on the dedicated EQ-band push (see
-# OPCODE_EQ_QUERY above).
+# Dedicated EQ push tag; also decoded in XS-7500 bulk responses. X-2 uses OPCODE_EQ_QUERY.
 STATUS_SUBCODE_EQ_BANDS = 0x10
 
 # 0-indexed input list (order confirmed by user)
@@ -98,10 +100,6 @@ HIGHPASS_MIN_HZ = 10
 HIGHPASS_MAX_HZ = 140
 SUB_CROSSOVER_MIN_HZ = 20
 SUB_CROSSOVER_MAX_HZ = 140
-
-# Two known physical units seen during reverse-engineering (a stereo pair); not special-cased in
-# code, just noted here for reference. Each becomes its own config entry.
-KNOWN_UNIT_NAMES = ("nubert X-2 C7C3", "nubert X-2 C72A")
 
 # Device only supports ONE BLE management connection at a time. If the official phone app is
 # connected, this integration cannot connect (and vice versa) -- this is a firmware limitation,

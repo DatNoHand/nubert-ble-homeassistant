@@ -1,38 +1,144 @@
 {
+  "title": "Nubert BLE",
   "config": {
     "step": {
       "bluetooth_confirm": {
-        "description": "Do you want to set up {name}?"
+        "description": "Set up {name}. Automatic uses the Bluetooth name; select a model if the name is ambiguous.",
+        "data": {
+          "model": "Speaker model"
+        }
       },
       "user": {
         "data": {
-          "address": "Bluetooth MAC address"
+          "address": "Bluetooth MAC address",
+          "model": "Speaker model"
         }
       }
     },
     "abort": {
       "already_configured": "Device is already configured"
+    },
+    "error": {
+      "unknown_model": "Cannot identify the Bluetooth name. Select the speaker model manually.",
+      "invalid_model": "Select a supported speaker model."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "description": "Override the model without replacing the device or its entities. Automatic retries setup until a known Bluetooth name is available.",
+        "data": {
+          "model": "Speaker model"
+        }
+      }
+    },
+    "error": {
+      "invalid_model": "Select a supported speaker model."
+    }
+  },
+  "exceptions": {
+    "unknown_model": {
+      "message": "Model unknown. Select the speaker model in Configure."
     }
   },
   "entity": {
     "number": {
-      "bass": { "name": "Bass" },
-      "mid_high": { "name": "Mid-High" },
-      "balance": { "name": "Balance" },
-      "highpass": { "name": "Highpass frequency" },
-      "sub_crossover": { "name": "Subwoofer crossover" },
-      "eq_band": { "name": "EQ band {band}" }
+      "bass": {
+        "name": "Tone 1: Bass"
+      },
+      "mid_high": {
+        "name": "Tone 1: Mid-High"
+      },
+      "balance": {
+        "name": "Balance"
+      },
+      "highpass": {
+        "name": "Tone 4: Highpass"
+      },
+      "sub_crossover": {
+        "name": "Tone 4: Subwoofer"
+      },
+      "eq_band": {
+        "name": "Tone 3 EQ {band}"
+      },
+      "eq_frequency": {
+        "name": "Tone 3 EQ {index}: {band}"
+      }
     },
     "switch": {
-      "loudness": { "name": "Loudness" },
-      "analog_gain": { "name": "Analog gain" }
+      "loudness": {
+        "name": "Tone 2: Loudness"
+      },
+      "analog_gain": {
+        "name": "Analog gain"
+      },
+      "auto_power": {
+        "name": "Auto power"
+      }
     },
     "select": {
-      "preset": { "name": "Preset" },
-      "save_preset": { "name": "Save to preset" }
+      "preset": {
+        "name": "Preset",
+        "state": {
+          "custom": "Custom"
+        }
+      },
+      "save_preset": {
+        "name": "Save to preset"
+      },
+      "wide_sound": {
+        "name": "Tone 2: Wide Sound"
+      },
+      "channel": {
+        "name": "Channel",
+        "state": {
+          "stereo": "Stereo",
+          "mono": "Mono"
+        }
+      },
+      "display_content": {
+        "name": "Display content",
+        "state": {
+          "volume": "Volume",
+          "logo": "Logo"
+        }
+      },
+      "display_light": {
+        "name": "Display light",
+        "state": {
+          "normal": "Normal",
+          "auto_dim": "Auto dim",
+          "auto_off": "Auto off"
+        }
+      }
     },
     "button": {
-      "bt_pairing_mode": { "name": "Bluetooth pairing mode" }
+      "bt_pairing_mode": {
+        "name": "Bluetooth pairing mode"
+      },
+      "refresh_status": {
+        "name": "Refresh status"
+      }
+    },
+    "media_player": {
+      "speaker": {
+        "state_attributes": {
+          "sound_mode": {
+            "state": {
+              "custom": "Custom"
+            }
+          }
+        }
+      }
+    }
+  },
+  "selector": {
+    "model": {
+      "options": {
+        "auto": "Automatic (Bluetooth name)",
+        "x2": "X-2 / nuPro X-4000",
+        "xs_7500": "nuPro XS-7500"
+      }
     }
   }
 }

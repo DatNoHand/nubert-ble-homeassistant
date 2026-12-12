@@ -1,6 +1,6 @@
 {
   "domain": "nubert_ble",
-  "name": "Nubert X-2",
+  "name": "Nubert BLE",
   "codeowners": ["@DatNoHand"],
   "config_flow": true,
   "dependencies": ["bluetooth"],
@@ -11,6 +11,9 @@
   "bluetooth": [
     {
       "service_uuid": "8e2ceaaa-0e27-11e7-93ae-92361f002671"
+    },
+    {
+      "local_name": "nubert X-BASE*"
     }
   ],
   "version": "0.1.0"
