@@ -1,12 +1,12 @@
 {
   "domain": "nubert_ble",
   "name": "Nubert BLE",
-  "codeowners": ["@DatNoHand", "@schmurgel-tg"],
+  "codeowners": ["@DatNoHand"],
   "config_flow": true,
   "dependencies": ["bluetooth"],
-  "documentation": "https://github.com/schmurgel-tg/nubert-ble-homeassistant",
+  "documentation": "https://github.com/DatNoHand/nubert-ble-homeassistant",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/schmurgel-tg/nubert-ble-homeassistant/issues",
+  "issue_tracker": "https://github.com/DatNoHand/nubert-ble-homeassistant/issues",
   "requirements": ["bleak-retry-connector>=3.0.0"],
   "bluetooth": [
     {
@@ -16,5 +16,5 @@
       "local_name": "nubert X-BASE*"
     }
   ],
-  "version": "0.2.0"
+  "version": "0.1.0"
 }

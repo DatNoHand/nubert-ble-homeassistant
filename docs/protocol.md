@@ -161,7 +161,7 @@ References retained for the isolated workaround:
 - [bleak-esphome 4.0.0](https://github.com/Bluetooth-Devices/bleak-esphome/blob/v4.0.0/src/bleak_esphome/backend/client.py)
 - [aioesphomeapi 46.25.0](https://github.com/esphome/aioesphomeapi/blob/v46.25.0/aioesphomeapi/client.py)
 
-## Compatibility review for 0.2.0
+## Compatibility review against the original X-2 implementation
 
 Compared with upstream `2983be2`, X-2 retains its input order, power polarity, scalar encoders,
 tone/EQ limits, indexed EQ writes, original three bulk queries, dedicated EQ query, preset
@@ -177,7 +177,7 @@ selected slot and does not automatically recall it. Boolean RX now accepts only 
 must be in range, and malformed/inexact-length frames are rejected instead of partially applied.
 These differences are covered by automated checks; no new physical X-2 regression run is claimed.
 
-The upstream HA minimum was 2024.1.0. The fork supports 2026.11.0+, matching the native
+The original HA minimum was 2024.1.0. The proposal supports 2026.11.0+, matching the native
 [Marketplace baseline](https://contributors.home-assistant.io/marketplace/) and the BLE API
 versions listed above. This is a conservative supported baseline, not a claim that the BLE
 protocol requires 2026.11: local brands were introduced in 2026.3 and direct `probatio` imports

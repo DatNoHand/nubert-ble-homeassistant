@@ -5,7 +5,7 @@ Adjust volume, select inputs and tune the sound without a cloud service or accou
 Connect through Home Assistant's Bluetooth adapter or an **active ESPHome Bluetooth proxy**.
 
 This independent community integration is not affiliated with Nubert.
-Version **0.2.0** is the first stable release of this fork. Marketplace catalog approval is not claimed.
+Marketplace catalog approval is not claimed.
 
 ## Supported models and controls
 
@@ -38,7 +38,7 @@ Older Home Assistant versions have not been validated; it is not a BLE protocol 
 <!-- ha-marketplace:exclude-start -->
 ## Installation
 
-Add `https://github.com/schmurgel-tg/nubert-ble-homeassistant` as a custom integration
+Add `https://github.com/DatNoHand/nubert-ble-homeassistant` as a custom integration
 repository in the **Home Assistant Marketplace**, then install **Nubert BLE**.
 Enable pre-release versions when installing a beta and restart Home Assistant as prompted.
 See the [Marketplace guide](https://www.home-assistant.io/integrations/marketplace/)
@@ -84,8 +84,8 @@ from the speaker when needed; normal XS-7500 updates and reconnects happen autom
   It does not resolve the corresponding macOS/CoreBluetooth limitation.
 
 If the device is unavailable, check Bluetooth range, proxy connection capacity and whether
-another app is connected. Report problems in this fork's
-[issue tracker](https://github.com/schmurgel-tg/nubert-ble-homeassistant/issues).
+another app is connected. Report problems in the
+[issue tracker](https://github.com/DatNoHand/nubert-ble-homeassistant/issues).
 For diagnostic logging, protocol details and model differences, see the
 [protocol reference](docs/protocol.md). Test evidence and remaining checks are maintained in
 [hardware test status](docs/hardware-tests.md).
@@ -102,8 +102,8 @@ boundaries; it does not replace full Home Assistant or physical device testing.
 
 Originally developed by [@DatNoHand](https://github.com/DatNoHand) in
 [DatNoHand/nubert-ble-homeassistant](https://github.com/DatNoHand/nubert-ble-homeassistant).
-This fork is maintained by [@schmurgel-tg](https://github.com/schmurgel-tg), with XS-7500
-support and ESPHome proxy improvements. The integration uses an original community icon,
+XS-7500 support and ESPHome proxy improvements were contributed by
+[@schmurgel-tg](https://github.com/schmurgel-tg). The integration uses an original community icon,
 not an official Nubert logo.
 
 Licensed under the [MIT License](LICENSE). The original copyright and license notices are preserved.
